@@ -993,6 +993,8 @@ function updateMenu() {
       ['review', '전사 · AI 채점', !practice],
     ],
     도움말: [
+      ['repository', 'Git 리포지토리'],
+      ['issues', '이슈트래커'],
       ['privacy', '개인정보 처리'],
     ],
   })
@@ -1246,6 +1248,11 @@ async function handle(action: string, target?: HTMLButtonElement): Promise<void>
     if (id === 'bank' && answered) refreshAnswered()
   }
   if (id === 'import') return $('#file').click()
+  if (id === 'repository' || id === 'issues') {
+    const repository = 'https://github.com/ShapeLayer/train-opic'
+    window.open(id === 'issues' ? repository + '/issues' : repository, '_blank', 'noopener,noreferrer')
+    return
+  }
   if (id === 'privacy') return settings('privacy')
   if (id === 'settings') return settings()
   if (id === 'picker') {

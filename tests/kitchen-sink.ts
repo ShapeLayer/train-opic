@@ -115,7 +115,11 @@ class Kitchen extends HTMLElement {
       편집: [['find', '문제 찾기…']],
       보기: tabs.map(([id, , name]) => [id, name]),
       학습: [['pick', '문제 선택…']],
-      도움말: [['privacy', '개인정보 처리']],
+      도움말: [
+        ['repository', 'Git 리포지토리'],
+        ['issues', '이슈트래커'],
+        ['privacy', '개인정보 처리'],
+      ],
     })
     menu.addEventListener('command', () => toast('메뉴 선택 예시'))
     const audio = get<HTMLAudioElement>('audio')
