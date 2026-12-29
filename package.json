@@ -1,0 +1,19 @@
+{
+  "name": "opic-studio",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.18.0"
+  },
+  "scripts": {
+    "check": "tsc --noEmit && tsc -p tsconfig.node.json",
+    "build": "tsc && node tools/static.ts",
+    "test": "npm run check && node --test tests/*.test.ts",
+    "preview": "python3 -m http.server 4173 --bind 127.0.0.1 --directory dist",
+    "test:ui": "tsc -p tsconfig.ui.json && node tools/static.ts --ui && python3 -m http.server 4174 --bind 127.0.0.1 --directory .ui-test"
+  },
+  "devDependencies": {
+    "@types/node": "22.20.5",
+    "typescript": "5.9.3"
+  }
+}

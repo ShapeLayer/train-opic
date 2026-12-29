@@ -1,0 +1,18 @@
+The bundled US English speech is generated with Kokoro-82M v1.0.
+No human recordings or official OPIc audio are included.
+
+Model: onnx-community/Kokoro-82M-v1.0-ONNX (Hexgrad Kokoro)
+https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX/tree/1939ad2a8e416c0acfeecc08a694d14ef25f2231
+onnx/model_quantized.onnx is split into kokoro-aa.bin through kokoro-al.bin in byte order.
+License: Apache-2.0, see Kokoro-LICENSE.txt.
+
+Voice style vectors af_heart.bin and am_michael.bin from kokoro-js 1.2.1.
+https://github.com/hexgrad/kokoro/tree/main/kokoro.js
+License: Apache-2.0, see Kokoro-LICENSE.txt.
+The tokenizer in tools/tokenizer.json comes from the same model repository.
+tokens.json contains precomputed English pronunciation IDs for the exercise texts.
+The MP3 files in clips were synthesized with the af_heart style.
+
+ONNX Runtime Web 1.22.0, Copyright Microsoft Corporation.
+https://github.com/microsoft/onnxruntime/tree/v1.22.0
+MIT license in ORT-LICENSE.txt. See also ThirdPartyNotices.txt.

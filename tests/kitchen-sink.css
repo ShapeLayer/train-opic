@@ -1,0 +1,261 @@
+ui-kitchen {
+  display: block;
+  --top: 64px;
+}
+.sink-top {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  background: white;
+  padding: 0 max(4%, (100% - 1220px)/2);
+  border-bottom: 1px solid var(--line);
+  height: var(--top);
+  position: sticky;
+  top: 0;
+  z-index: 20;
+}
+.sink-top strong {
+  font-size: 19px;
+  letter-spacing: -0.6px;
+}
+.sink-top a {
+  margin-left: auto;
+}
+.sink-layout {
+  max-width: 1220px;
+  width: 92%;
+  display: grid;
+  grid-template-columns: 190px minmax(0, 1fr);
+  gap: 4%;
+  margin: 32px auto 90px;
+}
+.sink-index {
+  align-self: start;
+  position: sticky;
+  top: calc(var(--top) + 24px);
+  max-height: calc(100dvh - var(--top) - 36px);
+  overflow: auto;
+}
+.sink-index a {
+  justify-content: flex-start;
+  font-size: 14px;
+  padding: 10px 12px;
+  gap: 14px;
+}
+.sink-index [aria-current] {
+  background: #ffeadd;
+  color: var(--accent);
+}
+.sink-index code,
+.sample > h2 code {
+  font:
+    12px ui-monospace,
+    monospace;
+  color: var(--muted);
+}
+.sink-intro {
+  padding: 20px 24px;
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+}
+.sink-intro b {
+  font-size: 17px;
+}
+.sink-intro p {
+  margin: 4px 0 12px;
+}
+.sink-intro button {
+  display: inline-flex;
+  margin-right: 12px;
+}
+#checks {
+  font-size: 13px;
+  color: #23604c;
+}
+#checks.problem {
+  color: #ab312a;
+}
+.sample {
+  margin-top: 36px;
+  scroll-margin-top: calc(var(--top) + 15px);
+}
+.sample > h2 {
+  font-size: 19px;
+  margin: 0 0 13px;
+  display: flex;
+  gap: 12px;
+  align-items: center;
+}
+.sample > h2 code {
+  color: var(--accent);
+  font-weight: bold;
+}
+.sample .flush {
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+.sample .swatches,
+.symbols {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(100px, 1fr));
+  gap: 10px;
+}
+.swatches {
+  margin-bottom: 26px;
+}
+.swatches i {
+  display: block;
+  height: 50px;
+  border-radius: 9px;
+  border: 1px solid #0001;
+  margin: 0 0 8px;
+}
+.swatches b,
+.swatches code,
+.symbols code {
+  display: block;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.swatches code,
+.symbols code {
+  color: var(--muted);
+}
+.symbols div {
+  padding: 15px 5px;
+  text-align: center;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+.symbols code {
+  margin-top: 6px;
+}
+.sample .native fieldset {
+  min-width: 0;
+  margin: 20px 0;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+.native label {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+  overflow-wrap: anywhere;
+}
+.native label > * {
+  max-width: 100%;
+  min-width: 0;
+}
+.native table {
+  border-collapse: collapse;
+  width: 100%;
+}
+.native :is(th, td) {
+  text-align: left;
+  border-bottom: 1px solid var(--line);
+  padding: 8px;
+}
+.native pre {
+  white-space: pre-wrap;
+}
+.sample .mock {
+  padding: 0;
+}
+.sample .tools + .tools {
+  margin-top: 16px;
+}
+@media (max-width: 1060px) {
+  .sink-layout {
+    display: block;
+    margin-top: 16px;
+  }
+  .sink-index {
+    position: static;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 3px;
+    margin-bottom: 15px;
+  }
+  .sink-index a {
+    padding: 7px;
+    font-size: 13px;
+    gap: 6px;
+  }
+}
+@media (max-width: 680px) {
+  ui-kitchen {
+    --top: 52px;
+  }
+  .sink-top {
+    gap: 8px;
+  }
+  .sink-top strong {
+    font-size: 16px;
+  }
+  .sink-top a {
+    padding: 5px;
+  }
+  .sink-index a {
+    flex: 1 0 29%;
+    font-size: 12px;
+    white-space: normal;
+    padding: 5px;
+  }
+  .sink-index code {
+    display: none;
+  }
+  .sink-intro {
+    padding: 15px;
+  }
+  #checks {
+    display: block;
+    margin-top: 8px;
+  }
+}
+.sink-body {
+  width: 100%;
+  min-width: 0;
+  margin: 0;
+}
+.sink-top a,
+.sink-index a {
+  text-decoration: none;
+}
+.sample .flush {
+  overflow: visible;
+}
+.native :is(video, img, iframe) {
+  max-width: 100%;
+  display: block;
+  margin-block: 12px;
+}
+.native summary {
+  padding: 10px 0;
+  cursor: pointer;
+}
+.native footer {
+  margin-top: 14px;
+}
+ui-kitchen #notice:not(:empty) {
+  position: fixed;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  z-index: 22;
+}
+ui-kitchen .pace-bar[aria-current] {
+  color: white;
+  background: #24324a;
+}
+ui-kitchen :is(button, a, input, select, textarea, summary) {
+  scroll-margin-block: calc(var(--top) + 8px) 48px;
+}
+@media (max-width: 1060px) {
+  .sink-top {
+    position: static;
+  }
+  .sample {
+    scroll-margin-top: 12px;
+  }
+}

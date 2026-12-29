@@ -1,0 +1,5 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": { "outDir": ".ui-test", "rootDir": "." },
+  "include": ["src/**/*.ts", "tests/kitchen-sink.ts"]
+}
