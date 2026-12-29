@@ -16,6 +16,18 @@ npm run preview
 
 정적 호스팅에는 **dist 폴더 안의 파일 전체** 또는 배포용 ZIP을 풀어 올리세요. 배포 서버에는 Node.js가 필요 없습니다. 하위 경로에서도 동작합니다. JS와 MJS는 JavaScript MIME 형식으로, WASM은 `application/wasm`, MP3는 `audio/mpeg` 형식으로 제공하세요. 마이크 권한은 HTTPS 또는 localhost/127.0.0.1에서 허용하세요. 파일을 직접 더블 클릭하면 모듈과 마이크가 작동하지 않을 수 있습니다.
 
+### Cloudflare Pages
+
+Git 저장소를 연결할 때 아래처럼 설정합니다. Node.js 버전은 `.node-version`, 응답 헤더는 `public/_headers`에서 관리합니다.
+
+| 항목 | 값 |
+| --- | --- |
+| Framework preset | None |
+| Build command | `npm run build` |
+| Build output directory | `dist` |
+
+로컬에서 직접 올리려면 `npm run deploy`를 실행합니다. 처음에는 Cloudflare 로그인과 프로젝트 생성이 필요합니다. 프로젝트 이름은 `wrangler.toml`의 `name`과 맞추세요. Git 연결 방식과 직접 업로드 방식은 프로젝트를 만든 뒤 서로 바꿀 수 없으므로 하나를 선택하세요.
+
 ## 메뉴와 문제은행
 
 파일, 편집, 보기, 학습, 도움말 메뉴를 마우스나 방향키로 탐색하고 Esc로 닫습니다. 도움말 → 개인정보 처리에서 저장 방식과 외부 전송 항목을 확인하세요. 편집 → 문제 찾기에서 Q125처럼 번호를 입력하거나 여러 검색어를 공백으로 구분하세요. 미응답은 녹음이나 작성한 답변이 없는 문항입니다. 연습 도중 현재 목록을 유지하고 문제은행이나 문제 검색을 다시 열 때 갱신합니다. 

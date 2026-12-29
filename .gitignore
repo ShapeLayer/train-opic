@@ -1,4 +1,8 @@
 node_modules/
 dist/
 .ui-test/
+.wrangler/
 .DS_Store
+*.zip
+*.log
+.env*
