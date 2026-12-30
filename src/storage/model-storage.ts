@@ -21,12 +21,16 @@ export const voiceCache = 'opic-kokoro-1939ad2a'
 const voiceRoot = new URL('../voice/', import.meta.url).href
 const whisperCache = 'transformers-cache'
 const models: Record<string, string[]> = {
-  kokoro: ['Kokoro', '음성 읽기 · 공통 모델', '#fa743c'],
-  af_heart: ['Heart', 'Kokoro · 여성 음성', '#a16ada'],
-  am_michael: ['Michael', 'Kokoro · 남성 음성', '#df517d'],
-  tiny: ['Whisper Tiny', '음성 전사', '#19b592'],
-  base: ['Whisper Base', '음성 전사', '#4285ee'],
-  small: ['Whisper Small', '음성 전사', '#e6af22'],
+  kokoro: ['음성 합성 모델 (Kokoro)', '음성 읽기 · 공통 모델', '#fa743c'],
+  af_heart: ['여성 음성 모델 (Kokoro Heart)', 'Kokoro · 여성 음성', '#a16ada'],
+  am_michael: ['남성 음성 모델 (Kokoro Michael)', 'Kokoro · 남성 음성', '#df517d'],
+  tiny: ['녹음 받아쓰기 모델 (Whisper Tiny)', '음성 전사', '#19b592'],
+  base: ['녹음 받아쓰기 모델 (Whisper Base)', '음성 전사', '#4285ee'],
+  small: ['녹음 받아쓰기 모델 (Whisper Small)', '음성 전사', '#e6af22'],
+}
+
+export function modelTitle(id: string) {
+  return models[id]?.[0] ?? id
 }
 
 function identify(cache: string, url: string) {

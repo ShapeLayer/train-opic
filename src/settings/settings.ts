@@ -1,4 +1,7 @@
 import './audio-settings.ts'
+import '../ui/notifications.ts'
+import { downloads, downloadEvents } from '../storage/downloads.ts'
+import { prepareWhisper, whisperReady } from '../ai/local-speech.ts'
 import { StudyStorage, type StudyManager } from '../storage/study-storage.ts'
 import type { Profile, Provider, Model } from '../ai/connections.ts'
 declare global {
@@ -125,7 +128,7 @@ function methodList(role: Role) {
             choice(
               'local:' + id,
               'Whisper ' + label,
-              '이 기기에서 실행 · 영어 전용 WASM',
+              '이 기기에서 사용',
               selected?.local === id,
             ),
           )
@@ -148,7 +151,9 @@ function methodList(role: Role) {
     ),
   )
   return `<h2>${roles[role]}</h2><p>${role === 'stt' ? '녹음 파일을 글로 옮길 방법을 선택하세요. AI 연결을 사용하면 녹음이 해당 서버로 전송됩니다.' : '연습 답변과 실전 모드 전체를 평가할 모델을 선택하세요. 선택한 서버로 질문과 답변을 보냅니다.'} 선택하면 바로 저장됩니다.</p>
-  <h3>${role === 'stt' ? '브라우저에서 전사' : '채점 방법'}</h3>${local}<h3>AI 연결</h3>
+  <h3>${role === 'stt' ? '브라우저에서 전사' : '채점 방법'}</h3>${local}
+  ${role === 'stt' ? `<p>앱을 열거나 모델을 바꾸면 선택한 Whisper 모델을 준비합니다. 처음에는 수십~수백 MB를 다운로드합니다. 진행 상황은 알림에서 확인하세요.</p>
+  ${button('prepare-whisper', svg('download') + '선택한 모델 준비', 'outline')}` : ''}<h3>AI 연결</h3>
   ${methods.join('') || '<p>사용할 수 있는 연결이 없습니다.</p>'}
   ${button('add', '＋ AI 연결 추가' + svg('chevron-right'), 'add-link')}`
 }
@@ -158,7 +163,7 @@ function voiceList() {
     : 'instant'
   return `<h2>음성 읽기</h2><p>질문과 예시 답변을 읽어 줄 음성을 선택하세요. 선택한 음성은 실전 모드에도 적용됩니다.</p>
   <h3>영어 음성</h3>
-  ${['instant', 'system', 'af_heart', 'am_michael'].map((id) => choice(id, voiceOptions[id as keyof typeof voiceOptions], id === 'instant' ? '앱에 포함된 음원으로 바로 재생' : id === 'system' ? '브라우저의 영어 음성 엔진 사용' : 'Kokoro · 처음 약 100MB 다운로드 후 기기에서 합성', voice === id)).join('')}
+  ${['instant', 'system', 'af_heart', 'am_michael'].map((id) => choice(id, voiceOptions[id as keyof typeof voiceOptions], id === 'instant' ? '앱에 포함된 음원으로 바로 재생' : id === 'system' ? '브라우저의 영어 음성 엔진 사용' : 'Kokoro · 최초 1회 약 100MB 다운로드 후 기기에서 합성', voice === id)).join('')}
   <p id="downloadState" role="status"></p>
   ${button('preview', svg('volume-2') + '미리 듣기', 'sound')}<p id="voiceStatus" role="status"></p>`
 }
@@ -316,7 +321,7 @@ export class StudioSettings extends HTMLElement {
       }
     })
     this.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape' && !this.querySelector('dialog[open]'))
+      if (e.key === 'Escape' && !this.querySelector(':popover-open') && !this.querySelector('dialog[open]'))
         this.act(this.draft || this.origin ? 'back' : 'exit')
     })
     this.status = () => {
@@ -338,10 +343,24 @@ export class StudioSettings extends HTMLElement {
                 : '음성 엔진 다운로드 중 · ' + value + '%'
     }
   }
+  private updatePrepareButton = () => {
+    const button = this.querySelector<HTMLButtonElement>('[data-pref="prepare-whisper"]')
+    if (!button) return
+    const size = state.stt?.local
+    button.hidden = !size
+    if (!size) return
+    const active = downloads.get(size)?.state === 'active'
+    const ready = whisperReady(size)
+    button.disabled = active || ready
+    const label = active ? '모델 준비 중…' : ready ? '모델 준비 완료' : '선택한 모델 준비'
+    if (button.textContent !== label) button.innerHTML = svg(ready ? 'check' : 'download') + label
+  }
   connectedCallback() {
+    downloadEvents.addEventListener('change', this.updatePrepareButton)
     window.addEventListener('voice-status', this.status)
   }
   disconnectedCallback() {
+    downloadEvents.removeEventListener('change', this.updatePrepareButton)
     window.removeEventListener('voice-status', this.status)
     this.lookup?.abort()
   }
@@ -379,7 +398,7 @@ export class StudioSettings extends HTMLElement {
             )
             .join('')}</nav>
         </aside>
-        <div class="pref-body"><div class="pref-inner"></div></div></div>`
+        <div class="pref-body"><studio-notifications></studio-notifications><div class="pref-inner"></div></div></div>`
     }
     for (const item of this.querySelectorAll<HTMLButtonElement>('nav [data-pref]')) {
       const active = item.dataset.pref === 'tab:' + this.tab
@@ -388,6 +407,7 @@ export class StudioSettings extends HTMLElement {
       else item.removeAttribute('aria-current')
     }
     this.querySelector('.pref-inner')!.innerHTML = body
+    this.updatePrepareButton()
     this.querySelector('.pref-body')!.scrollTop = 0
     const study = this.querySelector('study-storage')
     if (study instanceof StudyStorage && this.studyData)
@@ -514,6 +534,8 @@ export class StudioSettings extends HTMLElement {
       alert(e instanceof Error ? e.message : String(e))
       return
     }
+    if (this.tab === 'stt') this.updatePrepareButton()
+    if (kind === 'local') prepareWhisper(id)
     if (profile?.needsKey && !connections.key(id)) {
       this.origin = this.tab
       this.act('edit:' + id)
@@ -521,6 +543,7 @@ export class StudioSettings extends HTMLElement {
   }
   act(command: string, b?: HTMLButtonElement): void | boolean | Promise<void> {
     const [op, id] = command.split(':')
+    if (op === 'prepare-whisper' && state.stt?.local) return prepareWhisper(state.stt.local)
     if (op === 'exit') return this.dispatchEvent(new Event('leave'))
     if (op === 'tab') return this.show(id as Tab)
     if (op === 'preview') return this.dispatchEvent(new CustomEvent('preview', { detail: b }))

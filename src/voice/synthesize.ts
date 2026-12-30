@@ -22,11 +22,14 @@ async function load(name: string, size: number) {
     const bytes = await saved.arrayBuffer()
     if (bytes.byteLength === size) return bytes
   }
+  const download = name.startsWith('kokoro-') ? 'kokoro' : name.split('.')[0]
+  postMessage({ download })
   const res = await fetch(url)
   if (!res.ok) throw Error(name)
   const bytes = await res.arrayBuffer()
   if (bytes.byteLength !== size) throw Error(name)
   await storage?.put(url, new Response(bytes)).catch(() => {})
+  if (download !== 'kokoro') postMessage({ download, complete: true })
   return bytes
 }
 

@@ -1,3 +1,4 @@
+import { recognizeLocal } from './local-speech.ts'
 import type { Entry } from '../analysis/assessment.ts'
 export type Config = ReturnType<typeof preset>
 type Presets = Record<string, string[]>
@@ -260,12 +261,6 @@ function wave(samples: Float32Array) {
   samples.forEach((v, i) => view.setInt16(44 + i * 2, Math.max(-1, Math.min(1, v)) * 32767, true))
   return new Blob([bytes], { type: 'audio/wav' })
 }
-let worker: Worker | null, workerModel: string
-export function unloadWhisper(size: string) {
-  if (workerModel !== size) return
-  worker?.terminate()
-  worker = null
-}
 export async function transcribe(
   c: Config,
   key: string,
@@ -317,38 +312,7 @@ async function recognize(
 ): Promise<string> {
   signal.throwIfAborted()
   if (c.format === 'local')
-    return new Promise((resolve, reject) => {
-      workerModel = c.model
-      worker ??= new Worker(new URL('./whisper.js', import.meta.url), { type: 'module' })
-      const cancel = () => {
-        worker?.terminate()
-        worker = null
-        reject(signal.reason)
-      }
-      signal.addEventListener('abort', cancel, { once: true })
-      const finish = ({
-        progress: status,
-        error,
-        text,
-        words,
-      }: {
-        words?: Word[]
-        progress?: string
-        error?: string
-        text?: string
-      }) => {
-        if (status) return progress(status)
-        signal.removeEventListener('abort', cancel)
-        if (!text?.trim()) reject(Error(error || '음성을 인식하지 못했습니다.'))
-        else {
-          receiveWords(readWords({ words }))
-          resolve(text.trim())
-        }
-      }
-      worker.onmessage = (e) => finish(e.data)
-      worker.onerror = (e) => finish({ error: e.message || 'WASM 로드 실패' })
-      worker.postMessage({ size: c.model, samples }, [samples.buffer])
-    })
+    return recognizeLocal(c.model, samples, signal, progress, receiveWords)
   const file = wave(samples)
   if (c.format === 'raw') return send(c, key, file, signal, receiveWords)
   if (c.format === 'gemini') {

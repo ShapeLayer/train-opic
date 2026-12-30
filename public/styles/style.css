@@ -151,7 +151,7 @@ studio-header {
   background: white;
   border-bottom: 1px solid var(--line);
   padding: 0 4%;
-  gap: clamp(28px, 5vw, 85px);
+  gap: 12px;
 }
 .ss-tabs {
   height: 100%;
@@ -177,7 +177,6 @@ studio-header {
   border-radius: 3px 3px 0 0;
 }
 .gear {
-  margin-left: auto;
   color: #545960;
 }
 main {
@@ -221,9 +220,6 @@ h3 {
   border-radius: 5px;
   padding: 1px 6px;
   margin-left: auto;
-}
-.quick-search + .gear {
-  margin-left: 0;
 }
 studio-header:has(.quick-search) {
   gap: 12px;
@@ -1221,18 +1217,6 @@ meter {
   accent-color: var(--accent);
 }
 
-@media (max-width: 460px) {
-  studio-header:has(.quick-search) .ss-tabs__tab svg {
-    display: none;
-  }
-}
-@media (max-width: 350px) {
-  studio-header:has(.quick-search) .ss-tabs__tab {
-    font-size: 12px;
-    padding-inline: 2px;
-  }
-}
-
 dialog:has(.study-transfer) {
   width: min(92%, 510px);
 }
@@ -1427,4 +1411,126 @@ select:not([multiple]) option {
   font-size: 13px;
   font-weight: 400;
   color: #565c65;
+}
+
+studio-notifications {
+  flex: none;
+}
+studio-header:not(:has(.quick-search)) studio-notifications {
+  margin-left: auto;
+}
+.pref-body > studio-notifications {
+  float: right;
+}
+.bell {
+  position: relative;
+  width: 35px;
+  height: 35px;
+  padding: 0;
+  color: #545960;
+}
+.bell[aria-expanded=true] {
+  background: var(--hover);
+  color: var(--ink);
+}
+studio-notifications[data-items] .bell:after {
+  content: '';
+  position: absolute;
+  top: 3px;
+  right: 4px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--primary);
+  box-shadow: 0 0 0 2px white;
+}
+studio-notifications [popover] {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  width: min(376px, 100vw - 16px);
+  max-height: min(440px, 100dvh - 100px);
+  padding: 0;
+  color: var(--ink);
+  background: white;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  box-shadow: 0 10px 36px #17284424, 0 2px 6px #1728440a;
+  overscroll-behavior: contain;
+}
+studio-notifications h2 {
+  margin: 0;
+  padding: 16px 20px;
+  font-size: 17px;
+  border-bottom: 1px solid var(--line);
+}
+.notification-empty {
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 12px;
+  min-height: 190px;
+  color: var(--muted);
+}
+.download-item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 16px 20px 21px;
+  position: relative;
+}
+.download-item[data-state=error] {
+  padding-bottom: 16px;
+  border-bottom: 1px solid var(--line);
+}
+.download-item > svg,
+.download-item button {
+  flex: none;
+}
+.download-item > svg {
+  color: var(--accent);
+}
+.download-item[data-state=error] > svg {
+  color: var(--danger);
+}
+.download-item p {
+  font-size: 13px;
+  color: var(--muted);
+  margin-top: 3px;
+}
+.download-item button {
+  margin-left: auto;
+  padding: 6px;
+}
+.download-item progress {
+  appearance: none;
+  border: 0;
+  position: absolute;
+  inset: auto 0 0;
+  width: 100%;
+  height: 5px;
+  background: var(--line);
+}
+.download-item progress:determinate::-webkit-progress-bar {
+  background: var(--line);
+}
+.download-item progress::-webkit-progress-value {
+  background: var(--primary);
+}
+.download-item progress::-moz-progress-bar {
+  background: var(--primary);
+}
+.download-item progress:indeterminate {
+  background: linear-gradient(90deg, var(--line), var(--primary), var(--line)) 0 0 / 200% 100%;
+  animation: download-pending 1.5s linear infinite;
+}
+@keyframes download-pending {
+  to { background-position: 200% 0; }
+}
+@media (max-width: 520px) {
+  studio-header .ss-tabs__tab svg { display: none; }
+}
+@media (max-width: 380px) {
+  studio-header .ss-tabs__tab { font-size: 12px; padding-inline: 2px; }
+  studio-header .bell, studio-header .quick-search, studio-header .gear { width: 29px; padding: 0; }
 }

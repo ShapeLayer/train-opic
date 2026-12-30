@@ -2,7 +2,7 @@ import type { Recognizer } from 'https://cdn.jsdelivr.net/npm/@huggingface/trans
 let pipelinePromise: Promise<Recognizer> | null, current: string
 self.onmessage = async ({
   data: { size, samples },
-}: MessageEvent<{ size: string; samples: Float32Array }>) => {
+}: MessageEvent<{ size: string; samples?: Float32Array }>) => {
   try {
     if (current !== size || !pipelinePromise) {
       const { pipeline, env } =
@@ -11,6 +11,8 @@ self.onmessage = async ({
       env.backends.onnx.wasm.numThreads = 1
       if (pipelinePromise) await (await pipelinePromise).dispose()
       current = size
+      const files = new Map<string, { loaded: number; total: number }>()
+      let last = ''
       pipelinePromise = pipeline(
         'automatic-speech-recognition',
         'onnx-community/whisper-' + size + '.en_timestamped',
@@ -18,19 +20,26 @@ self.onmessage = async ({
           device: 'wasm',
           dtype: 'q8',
           progress_callback: (e) => {
-            if (e.status === 'progress')
-              postMessage({
-                progress:
-                  e.file +
-                  ' ' +
-                  (e.total ? Math.round(e.progress) + '%' : Math.round(e.loaded / 1048576) + ' MB'),
-              })
+            if (e.status !== 'progress' || !e.file.endsWith('.onnx')) return
+            files.set(e.file, e)
+            let loaded = 0, total = 0
+            for (const file of files.values()) {
+              loaded += file.loaded
+              total += file.total
+            }
+            // The encoder and merged decoder can start at different times.
+            const percent = files.size >= 2 && [...files.values()].every((f) => f.total > 0)
+              ? Math.min(99, Math.floor(100 * loaded / total)) : undefined
+            const progress = '다운로드 중 · ' + (loaded / 1048576).toFixed(1) + ' MB'
+            const key = progress + percent
+            if (key !== last) postMessage({ progress, percent })
+            last = key
           },
         },
       )
     }
     const transcribe = await pipelinePromise
-    postMessage({ progress: '음성을 분석하고 있습니다…' })
+    if (!samples) return postMessage({ ready: true })
     const result = await transcribe(samples, {
       chunk_length_s: 30,
       stride_length_s: 5,
@@ -45,7 +54,7 @@ self.onmessage = async ({
       })),
     })
   } catch (e) {
-    pipelinePromise = null
+    if (!samples) pipelinePromise = null
     postMessage({ error: e instanceof Error ? e.message : String(e) })
   }
 }

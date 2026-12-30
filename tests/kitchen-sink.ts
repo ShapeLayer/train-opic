@@ -1,3 +1,5 @@
+import { modelTitle } from '../src/storage/model-storage.ts'
+import '../src/ui/notifications.ts'
 import { showOverlay } from '../src/ui/overlay.ts'
 import { StudyStorage } from '../src/storage/study-storage.ts'
 import '../src/ui/menu.ts'
@@ -179,7 +181,7 @@ class Kitchen extends HTMLElement {
       text: 'Example answer',
     }
     let settingsSize = 5300
-    const models = ['Kokoro', 'Whisper Base'].map((title, i) => ({
+    const models = [modelTitle('kokoro'), modelTitle('base')].map((title, i) => ({
       id: 'model' + i,
       title,
       color: i ? '#4285ee' : '#fa743c',

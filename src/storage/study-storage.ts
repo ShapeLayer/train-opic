@@ -1,3 +1,5 @@
+import { modelTitle } from './model-storage.ts'
+import { downloadEvents, downloads, voiceDownloading } from './downloads.ts'
 import { showOverlay } from '../ui/overlay.ts'
 import { icon } from '../ui/ui.ts'
 import { size, storageRows, summary, type ModelRow } from './cache-view.ts'
@@ -23,7 +25,7 @@ export class StudyStorage extends HTMLElement {
    <div class="cache-content"></div>
   </div>
   <p role="status" tabindex="-1"></p>
-  <p class="model-hint">학습 기록과 앱 설정 용량은 추정치입니다. 삭제한 모델은 다음 사용 시 다시 다운로드합니다.</p>
+  <p class="model-hint">학습 기록과 앱 설정 용량은 추정치입니다. 현재 선택한 Whisper 모델은 다음 접속 시, 다른 모델은 다음 사용 시 다시 다운로드합니다.</p>
   <dialog aria-labelledby="study-title" aria-describedby="study-warning">
     <h2 id="study-title"></h2><p class="chosen"></p><p id="study-warning"></p>
     <div class="form-buttons"><button type="button" class="cancel-study">취소</button>
@@ -88,14 +90,17 @@ export class StudyStorage extends HTMLElement {
       const display = () => {
         const progress = manager.voiceStatus()
         const downloading = typeof progress === 'number'
-        for (const input of inputs)
-          if (models?.some((m) => m.voice && m.id === input.name)) {
-            input.disabled = downloading
-            if (downloading) input.checked = false
-          }
+        for (const input of inputs) {
+          const model = models?.find((m) => m.id === input.name)
+          if (!model) continue
+          input.disabled = model.voice
+            ? downloading || voiceDownloading()
+            : downloads.get(input.name)?.state === 'active'
+          if (input.disabled) input.checked = false
+        }
         sync()
         status.classList.toggle('form-error', !!warnings.length)
-        status.textContent = [notice, ...warnings, downloading ? 'Kokoro 준비 중 · ' + progress + '%' : '']
+        status.textContent = [notice, ...warnings, downloading ? modelTitle('kokoro') + ' 준비 중 · ' + progress + '%' : '']
           .filter(Boolean)
           .join(' ')
       }
@@ -111,7 +116,7 @@ export class StudyStorage extends HTMLElement {
         dialog.querySelector('#study-warning')!.textContent = [
           audio ? '저장된 녹음 파일이 모두 삭제됩니다.' : '',
           history ? '답변, 전사문, 분석, 채점과 실전 결과가 모두 삭제됩니다.' : '',
-          targets.length ? '삭제한 모델은 다음 사용 시 다시 다운로드합니다.' : '',
+          targets.length ? '현재 선택한 Whisper 모델은 다음 접속 시, 다른 모델은 다음 사용 시 다시 다운로드합니다.' : '',
           reset ? 'AI 연결과 저장된 API 키가 삭제되고 전사, 채점, 읽기 및 오디오 장치 설정이 초기화됩니다.' : '',
           '이 작업은 되돌릴 수 없습니다.',
         ]
@@ -185,6 +190,10 @@ export class StudyStorage extends HTMLElement {
       },
       { signal: this.events.signal },
     )
+    downloadEvents.addEventListener('settled', reload, { signal: this.events.signal })
+    downloadEvents.addEventListener('change', () => {
+      if (!busy && !dialog.open) onProgress()
+    }, { signal: this.events.signal })
     dialog.onclose = () => {
       if (!busy) {
         if (pending) {

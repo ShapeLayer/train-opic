@@ -21,6 +21,7 @@ export const tabs = [
 export const header = (page: string, label = '번호, 주제, 질문 검색') => `
   <nav class="ss-tabs">${tabs.map(([id, i, t]) => btn(id, i, t, 'ss-tabs__tab', page === id ? 'data-on aria-current="page"' : '')).join('')}</nav>
   ${page === 'practice' ? btn('picker', 'search', '<span>' + esc(label) + '</span><kbd>/</kbd>', 'quick-search', 'aria-label="문제 검색" aria-haspopup="dialog" aria-keyshortcuts="/"') : ''}
+  <studio-notifications></studio-notifications>
   ${btn('settings', 'settings', '<span>설정</span>', 'gear', 'aria-label="설정"')}`
 export const questionCard = (q: Question, translation: boolean, speed: number) => `
   <div class="tags"><strong>Q${pad(q.id + 1)}</strong><span>${q.topic}</span><span>${q.type}</span></div>

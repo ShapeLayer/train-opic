@@ -1,10 +1,11 @@
+import { downloads, finishDownload, updateDownload } from '../storage/downloads.ts'
 import { routeAudio } from './audio-devices.ts'
 import { clipIndex } from './clips.ts'
 
 export const voiceOptions = {
   instant: 'Heart · 미국 여성 (빠른 재생)',
-  af_heart: 'Heart · 미국 여성 (직접 합성)',
-  am_michael: 'Michael · 미국 남성 (직접 합성)',
+  af_heart: 'Heart · 미국 여성 (실시간 합성)',
+  am_michael: 'Michael · 미국 남성 (실시간 합성)',
   system: '브라우저 내장 음성',
 }
 type VoiceStatus = 'idle' | 'ready' | 'error' | number
@@ -44,6 +45,17 @@ export function prepareVoice(voice: string) {
   try {
     notify(0)
     worker = new Worker(new URL('./synthesize.js', import.meta.url), { type: 'module' })
+    worker.addEventListener?.('message', ({ data }) => {
+      if (data.download) {
+        const { download } = data
+        if (data.complete) finishDownload(download)
+        else if (download === 'kokoro') updateDownload(download, '다운로드 중', Number(status))
+        else updateDownload(download, '다운로드 중')
+      } else if (data.error) failDownloads()
+      else if (data.ready) finishDownload('kokoro')
+      else if (data.progress && downloads.get('kokoro')?.state === 'active')
+        updateDownload('kokoro', data.progress === 100 ? '음성 엔진 시작 중' : '다운로드 중', data.progress)
+    })
     worker.onerror = () => releaseWorker()
     worker.onmessage = ({ data }) => {
       if (data.error) releaseWorker()
@@ -64,7 +76,11 @@ export function unloadVoice() {
   recent.clear()
   notify('idle')
 }
+function failDownloads() {
+  for (const id of ['kokoro', 'af_heart', 'am_michael']) finishDownload(id, '다운로드 실패 · 다시 시도하세요.')
+}
 function releaseWorker() {
+  failDownloads()
   worker?.terminate()
   worker = null
   notify('error')

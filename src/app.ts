@@ -6,6 +6,7 @@ import { prepareAI } from './settings/key-prompt.ts'
 import type { Question } from './questions/questions.ts'
 import type { Transcript } from './analysis/assessment.ts'
 import type { Progress } from './ai/api.ts'
+import { prepareWhisper } from './ai/local-speech.ts'
 import type { Tab } from './settings/settings.ts'
 import type { StudioMenu } from './ui/menu.ts'
 import { playSpeech, stopSpeech, changeRate, prepareVoice } from './voice/player.ts'
@@ -1398,6 +1399,8 @@ customElements.define(
           syncPracticeList()
         }
       }
+      const whisper = connections.state.stt?.local
+      if (whisper) prepareWhisper(whisper)
       try {
         records = (await db('getAll')).reverse()
         sessions = (await db('getAll', undefined, 'sessions')).reverse()

@@ -1,4 +1,6 @@
 export default {
+  bell: '<path d="M18 8a6 6 0 0 0-12 0c0 6-2.5 6.5-2.5 9h17C20.5 14.5 18 14 18 8ZM10 21h4"/>',
+  'alert-circle': '<circle cx="12" cy="12" r="10"/><path d="M12 7v6m0 4h.01"/>',
   shield: '<path d="M12 3 4 6v6c0 5 5 8 8 9 3-1 8-4 8-9V6z"/><path d="m9 12 2 2 4-4"/>',
   'hard-drive':
     '<path d="M3 13 6 5h12l3 8"/><rect x="3" y="13" width="18" height="7" rx="2"/><path d="M7 16.5h.1M11 16.5h.1"/>',
