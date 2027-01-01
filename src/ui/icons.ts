@@ -1,4 +1,5 @@
 export default {
+  'grip-vertical': '<circle cx="9" cy="5" r="1"/><circle cx="9" cy="12" r="1"/><circle cx="9" cy="19" r="1"/><circle cx="15" cy="5" r="1"/><circle cx="15" cy="12" r="1"/><circle cx="15" cy="19" r="1"/>',
   bell: '<path d="M18 8a6 6 0 0 0-12 0c0 6-2.5 6.5-2.5 9h17C20.5 14.5 18 14 18 8ZM10 21h4"/>',
   'lock-keyhole': '<rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4m-5 4v3"/>',
   'lock-keyhole-open': '<rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 9.6-2m-4.6 10v3"/>',

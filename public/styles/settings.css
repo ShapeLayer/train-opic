@@ -223,15 +223,76 @@ studio-settings {
   font-size: 13px;
 }
 .model-tools,
-.form-buttons,
-.model-row {
+.form-buttons {
   display: flex;
   align-items: center;
   gap: 10px;
   margin-top: 14px;
 }
-.model-block .model-row:first-child {
-  margin-top: 0;
+.models {
+  display: grid;
+  gap: 9px;
+}
+.model-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+.model-row[data-dragging] {
+  opacity: .55;
+}
+.model-row[data-drop]::before {
+  content: '';
+  position: absolute;
+  inset: -6px 0 auto;
+  height: 2px;
+  background: var(--focus);
+  border-radius: 2px;
+  pointer-events: none;
+}
+.model-row[data-drop='after']::before {
+  inset: auto 0 -6px;
+}
+.model-actions {
+  display: flex;
+  margin-top: 10px;
+}
+.model-drag-preview {
+  position: fixed;
+  inset: 0 auto auto 0;
+  z-index: 110;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: min(320px, calc(100vw - 16px));
+  padding: 8px 12px;
+  border: 1px solid var(--focus);
+  border-radius: var(--control-radius);
+  background: white;
+  color: var(--ink);
+  box-shadow: 0 4px 16px #17284426;
+  pointer-events: none;
+}
+.model-drag-preview span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.model-order-status {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+.model-status {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  min-width: 0;
 }
 .model-row input {
   flex: 1;
@@ -239,8 +300,45 @@ studio-settings {
 .model-row button {
   color: #6b717c;
 }
-.model-block h3 button {
+.model-actions button {
   color: var(--accent);
+}
+.model-row .model-grip {
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+.model-row[data-dragging] .model-grip {
+  cursor: grabbing;
+}
+.fetched-models {
+  min-width: 0;
+  margin: 16px 0 0;
+  padding: 8px 12px 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+.fetched-models legend {
+  padding: 0 4px;
+  font-weight: 600;
+}
+.pref-inner form .fetched-model-list label {
+  display: flex;
+  align-items: flex-start;
+  margin: 0;
+  padding: 8px 4px;
+  font-weight: 400;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.pref-inner form .fetched-model-list input {
+  flex: none;
+  margin: 3px 4px 0 0;
+  padding: 0;
+}
+.fetched-models button {
+  display: flex;
+  margin-top: 10px;
 }
 .form-buttons {
   flex-wrap: wrap;
@@ -342,11 +440,18 @@ studio-settings {
   }
   .model-row {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-columns: auto minmax(0, 1fr) auto;
     gap: 6px;
   }
-  .model-row button {
+  .model-row .model-grip {
+    grid-column: 1;
+    grid-row: 1/3;
+  }
+  .model-row > input {
     grid-column: 2;
+  }
+  .model-row [data-pref='drop'] {
+    grid-column: 3;
     grid-row: 1/3;
   }
   .form-buttons {
@@ -632,10 +737,7 @@ study-storage input {
   margin: 14px 0 0;
 }
 .api-group {
-  border: 1px solid var(--line);
-  border-radius: 12px;
-  margin: 18px 0;
-  overflow: hidden;
+  margin: 24px 0;
 }
 .pref-inner form label.api-switch {
   display: flex;
@@ -646,6 +748,8 @@ study-storage input {
   margin: 0;
   padding: 14px 18px;
   background: #f7f8fa;
+  border: 1px solid var(--line);
+  border-radius: 12px;
 }
 .pref-inner form .api-switch input {
   appearance: none;
@@ -690,9 +794,18 @@ study-storage input {
 .wire-path {
   width: 100%;
 }
+.api-body {
+  margin-top: 12px;
+}
+.api-list {
+  display: grid;
+  gap: 12px;
+}
 .model-block {
+  min-width: 0;
   padding: 0 18px 18px;
-  border-top: 1px solid var(--line);
+  border: 1px solid var(--line);
+  border-radius: 12px;
 }
 .model-block .model-tools {
   margin-top: 10px;
@@ -706,13 +819,12 @@ study-storage input {
 .model-block .danger {
   margin-top: 12px;
 }
-.api-body .add-link {
-  margin: 0 8px 10px;
-}
-.api-group .model-block h3 button {
-  padding: 8px 10px;
+.api-actions {
+  display: flex;
+  margin-top: 16px;
 }
 .model-row button {
+  flex: none;
   width: 40px;
   height: 40px;
   padding: 0;

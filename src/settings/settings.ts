@@ -171,7 +171,12 @@ function voiceList() {
   ${button('preview', svg('volume-2') + '미리 듣기', 'sound')}<p id="voiceStatus" role="status"></p>`
 }
 function modelRow(role: string, m: Model) {
-  return `<div class="model-row"><input aria-label="${roles[role.split('-')[0]]} 모델 ID" placeholder="모델 ID" class="model-id" list="models-${esc(role)}" value="${esc(m.id)}"><input aria-label="모델 표시 이름" placeholder="표시 이름 (선택)" class="alias" value="${esc(m.name)}">${button('drop', svg('trash-2') + '<span>삭제</span>')}</div>`
+  return `<div class="model-row">
+    <button type="button" class="model-grip" aria-label="모델 순서 변경" title="드래그하거나 위·아래 화살표 키를 눌러 순서 변경">${svg('grip-vertical')}</button>
+    <input aria-label="${roles[role.split('-')[0]]} 모델 ID" placeholder="모델 ID" class="model-id" list="models-${esc(role)}" value="${esc(m.id)}">
+    <input aria-label="모델 표시 이름" placeholder="표시 이름 (선택)" class="alias" value="${esc(m.name)}">
+    <button type="button" data-pref="drop" aria-label="모델 삭제">${svg('trash-2')}<span>삭제</span></button>
+  </div>`
 }
 function apiBlock(id: string, r: Profile['routes'][string]) {
   const ai = id.startsWith('ai')
@@ -185,8 +190,16 @@ function apiBlock(id: string, r: Profile['routes'][string]) {
   <label>API 경로<input class="wire-path" value="${esc(r.path)}" placeholder="비워 두면 기본 URL로 요청"></label>
   <div class="model-tools">${button('fetch', svg('refresh-cw') + ' 모델 불러오기', 'outline')}<small class="model-status" ${id === 'ai' ? 'id="modelStatus"' : ''} role="status"></small></div>
   <datalist id="models-${esc(id)}"></datalist>
-  <h3>모델 ${button('insert:' + id, '＋ 모델 추가')}</h3>
+  <h3>모델</h3>
   <div class="models">${r.models.map((m) => modelRow(id, m)).join('')}</div>
+  <div class="model-actions">${button('insert:' + id, '＋ 모델 추가', 'outline')}</div>
+  <div class="model-order-status" role="status"></div>
+  <fieldset class="fetched-models" hidden>
+    <legend>불러온 모델</legend>
+    <div class="fetched-model-list"></div>
+    <small class="fetched-model-empty" hidden>불러온 모델이 모두 추가되어 있습니다.</small>
+    ${button('add-fetched', '선택한 모델 추가', 'outline')}
+  </fieldset>
   ${main ? '' : button('remove-api', svg('trash-2') + ' 프로토콜 삭제', 'danger')}</div>`
 }
 function modelEditor(p: Profile) {
@@ -200,8 +213,10 @@ function modelEditor(p: Profile) {
       if (!list.length && base) list.push([role, createProfile(base).routes[role]])
       return `<div class="api-group" data-use="${role}">
     <label class="api-switch">${role === 'ai' ? 'LLM 사용 · AI 채점' : '음성 전사 사용'}<input type="checkbox" role="switch" name="${role === 'ai' ? 'llm' : 'transcription'}" ${enabled ? 'checked' : ''}></label>
-    <div class="api-body" ${enabled ? '' : 'hidden'}><div class="api-list">${list.map(([id, r]) => apiBlock(id, r)).join('')}</div>
-    ${button('add-api', '＋ API 프로토콜 추가', 'add-link')}</div></div>`
+    <div class="api-body" ${enabled ? '' : 'hidden'}>
+      <div class="api-list">${list.map(([id, r]) => apiBlock(id, r)).join('')}</div>
+      <div class="api-actions">${button('add-api', '＋ API 프로토콜 추가', 'outline')}</div>
+    </div></div>`
     })
     .join('')
 }
@@ -291,7 +306,8 @@ export class StudioSettings extends HTMLElement {
   origin: Role | null = null
   draft: Profile | null = null
   editing = false
-  lookup?: AbortController
+  lookups = new Set<AbortController>()
+  private cancelModelDrag?: () => void
   status: () => void
   constructor() {
     super()
@@ -314,6 +330,9 @@ export class StudioSettings extends HTMLElement {
     })
     this.addEventListener('input', (e) => {
       const field = e.target as HTMLInputElement
+      if (field.matches('.model-id')) {
+        this.updateFetchedModels(field.closest<HTMLElement>('.model-block')!)
+      }
       if (field.name === 'secret') {
         fields(field.form!).acceptRisk.checked = false
         this.keyOptions()
@@ -333,19 +352,37 @@ export class StudioSettings extends HTMLElement {
         }
         return
       }
-      if (['base', 'auth'].includes(field.name) || field.matches('.wire-format,.wire-auth,.wire-path')) {
+      const routeChanged = field.matches('.wire-format,.wire-auth,.wire-path')
+      if (['base', 'auth'].includes(field.name) || routeChanged) {
         if (field.name === 'base' || field.name === 'auth' || field.matches('.wire-auth'))
           this.querySelector<HTMLInputElement>('[name=secret]')!.value = ''
         this.keyOptions()
-        this.querySelectorAll('datalist,.model-status').forEach((el) => el.replaceChildren())
         if (field.matches('.wire-path')) this.showLookup()
-        this.lookup?.abort()
+      }
+      if (['base', 'auth', 'secret'].includes(field.name) || routeChanged) {
+        this.lookups.forEach((lookup) => lookup.abort())
+        this.querySelectorAll<HTMLElement>('.model-block').forEach((block) => this.clearFetchedModels(block))
       }
     })
     this.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && this.cancelModelDrag) {
+        this.cancelModelDrag()
+        e.preventDefault()
+        return
+      }
+      const grip = (e.target as Element).closest<HTMLButtonElement>('.model-grip')
+      if (grip && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
+        e.preventDefault()
+        const row = grip.closest<HTMLElement>('.model-row')!
+        const up = e.key === 'ArrowUp'
+        const neighbor = up ? row.previousElementSibling : row.nextElementSibling
+        if (neighbor) this.moveModel(row, neighbor, up)
+        return
+      }
       if (e.key === 'Escape' && !this.querySelector(':popover-open') && !this.querySelector('dialog[open]'))
         this.act(this.draft || this.origin ? 'back' : 'exit')
     })
+    this.addEventListener('pointerdown', (e) => this.startModelDrag(e))
     this.status = () => {
       const el = this.querySelector('#downloadState')
       if (!el) return
@@ -382,9 +419,10 @@ export class StudioSettings extends HTMLElement {
     window.addEventListener('voice-status', this.status)
   }
   disconnectedCallback() {
+    this.cancelModelDrag?.()
     downloadEvents.removeEventListener('change', this.updatePrepareButton)
     window.removeEventListener('voice-status', this.status)
-    this.lookup?.abort()
+    this.lookups.forEach((lookup) => lookup.abort())
   }
   show(tab: Tab = 'connections', profileId?: string): void {
     this.origin = null
@@ -394,8 +432,9 @@ export class StudioSettings extends HTMLElement {
     this.paint()
   }
   paint() {
+    this.cancelModelDrag?.()
     stopSpeech()
-    this.lookup?.abort()
+    this.lookups.forEach((lookup) => lookup.abort())
     const body = this.draft
       ? editor(this.draft, this.editing)
       : this.tab === 'connections'
@@ -442,7 +481,6 @@ export class StudioSettings extends HTMLElement {
         reset: () => connections.reset(),
         voiceStatus,
       })
-    this.querySelectorAll('[data-pref="drop"]').forEach((el) => el.setAttribute('aria-label', '모델 삭제'))
     if (this.draft) {
       const form = this.querySelector('form')
       if (form?.hasAttribute('data-locked')) {
@@ -501,6 +539,8 @@ export class StudioSettings extends HTMLElement {
     }
   }
   change(t: HTMLInputElement | HTMLSelectElement) {
+    if (t.matches('.fetched-model-list input'))
+      return this.updateFetchedModels(t.closest<HTMLElement>('.model-block')!)
     if (t.name === 'persist' || t.name === 'encrypt') {
       if (t.name === 'persist') fields(t.form!).encrypt.checked = true
       return this.keyOptions()
@@ -622,11 +662,17 @@ export class StudioSettings extends HTMLElement {
     }
     if (op === 'remove-api') return b!.closest('.model-block')!.remove()
     if (op === 'insert') {
-      const parent = b!.closest('.model-block')!.querySelector('.models')
-      parent!.insertAdjacentHTML('beforeend', modelRow(id, { id: '', name: '' }))
-      return parent!.lastElementChild!.querySelector('input')!.focus()
+      const block = b!.closest('.model-block')!
+      const parent = block.querySelector('.models')!
+      parent.insertAdjacentHTML('beforeend', modelRow(id, { id: '', name: '' }))
+      return parent.lastElementChild!.querySelector('input')!.focus()
     }
-    if (op === 'drop') return b!.closest('.model-row')!.remove()
+    if (op === 'drop') {
+      const block = b!.closest<HTMLElement>('.model-block')!
+      b!.closest('.model-row')!.remove()
+      return this.updateFetchedModels(block)
+    }
+    if (op === 'add-fetched') return this.addFetchedModels(b!.closest<HTMLElement>('.model-block')!)
     if (op === 'fetch') return this.fetchModels(b!)
     if (op === 'lock-all') {
       connections.lock()
@@ -662,12 +708,148 @@ export class StudioSettings extends HTMLElement {
     }
     this.paint()
   }
+  private clearFetchedModels(block: HTMLElement) {
+    block.querySelector<HTMLElement>('.fetched-models')!.hidden = true
+    block.querySelectorAll('datalist,.model-status,.fetched-model-list').forEach((el) => el.replaceChildren())
+  }
+  private moveModel(row: HTMLElement, target: Element, before: boolean) {
+    if (before) target.before(row)
+    else target.after(row)
+    row.querySelector<HTMLButtonElement>('.model-grip')!.focus()
+    const name = row.querySelector<HTMLInputElement>('.model-id')!.value.trim() || '모델'
+    const position = [...row.parentElement!.children].indexOf(row) + 1
+    row.closest('.model-block')!.querySelector('.model-order-status')!.textContent = `${name}, ${position}번째로 이동`
+  }
+  private startModelDrag(e: PointerEvent) {
+    const grip = (e.target as Element).closest<HTMLButtonElement>('.model-grip')
+    if (!grip || !e.isPrimary || e.button !== 0 || this.cancelModelDrag) return
+    const row = grip.closest<HTMLElement>('.model-row')!
+    const list = row.parentElement!
+    if (list.children.length < 2) return
+    const scroller = this.querySelector<HTMLElement>('.pref-body')!
+    const controller = new AbortController()
+    const { signal } = controller
+    let marker: HTMLElement | undefined
+    let preview: HTMLElement | undefined
+    let point = e
+    let frame = 0
+    const findDrop = () => {
+      marker?.removeAttribute('data-drop')
+      marker = undefined
+      const { clientX: x, clientY: y } = point
+      const rect = list.getBoundingClientRect()
+      const viewport = scroller.getBoundingClientRect()
+      if (x < rect.left || x > rect.right || y < Math.max(rect.top, viewport.top) ||
+          y > Math.min(rect.bottom, viewport.bottom)) return
+      const rows = [...list.children] as HTMLElement[]
+      const next = rows.find((item) => {
+        const bounds = item.getBoundingClientRect()
+        return y < (bounds.top + bounds.bottom) / 2
+      })
+      const target = next ?? rows.at(-1)!
+      if (target === row || next === row.nextElementSibling) return
+      marker = target
+      marker.dataset.drop = next ? 'before' : 'after'
+    }
+    const track = () => {
+      frame = 0
+      const bounds = scroller.getBoundingClientRect()
+      const { clientY: y } = point
+      const delta = y >= bounds.top && y < bounds.top + 32 ? -10 : y <= bounds.bottom && y > bounds.bottom - 32 ? 10 : 0
+      const previous = scroller.scrollTop
+      if (delta) scroller.scrollTop += delta
+      findDrop()
+      if (scroller.scrollTop !== previous) frame = requestAnimationFrame(track)
+    }
+    const clear = () => {
+      this.cancelModelDrag = undefined
+      controller.abort()
+      cancelAnimationFrame(frame)
+      preview?.remove()
+      marker?.removeAttribute('data-drop')
+      row.removeAttribute('data-dragging')
+      if (grip.hasPointerCapture(e.pointerId)) grip.releasePointerCapture(e.pointerId)
+    }
+    this.cancelModelDrag = clear
+    grip.setPointerCapture(e.pointerId)
+    grip.addEventListener('pointermove', (event) => {
+      if (event.pointerId !== e.pointerId) return
+      point = event
+      if (!preview) {
+        const id = row.querySelector<HTMLInputElement>('.model-id')!.value.trim()
+        const alias = row.querySelector<HTMLInputElement>('.alias')!.value.trim()
+        const name = alias && id && alias !== id ? `${alias} (${id})` : alias || id || '새 모델'
+        preview = document.createElement('div')
+        preview.className = 'model-drag-preview'
+        preview.setAttribute('aria-hidden', 'true')
+        preview.innerHTML = `${svg('grip-vertical')}<span>${esc(name)}</span>`
+        document.body.append(preview)
+        row.dataset.dragging = ''
+      }
+      const x = Math.max(8, Math.min(event.clientX + 14, window.innerWidth - preview.offsetWidth - 8))
+      const y = event.clientY + preview.offsetHeight + 22 < window.innerHeight
+        ? event.clientY + 14
+        : Math.max(8, event.clientY - preview.offsetHeight - 14)
+      preview.style.transform = `translate(${x}px, ${y}px)`
+      if (!frame) frame = requestAnimationFrame(track)
+    }, { signal })
+    grip.addEventListener('pointerup', (event) => {
+      if (event.pointerId !== e.pointerId) return
+      if (row.hasAttribute('data-dragging')) {
+        point = event
+        findDrop()
+      }
+      const target = marker
+      const before = target?.dataset.drop === 'before'
+      clear()
+      if (target) this.moveModel(row, target, before)
+    }, { signal })
+    grip.addEventListener('lostpointercapture', clear, { signal })
+  }
+  private updateFetchedModels(block: HTMLElement) {
+    const added = new Set(
+      [...block.querySelectorAll<HTMLInputElement>('.model-id')].map((input) => input.value.trim()),
+    )
+    const options = [...block.querySelectorAll<HTMLInputElement>('.fetched-model-list input')]
+    for (const option of options) {
+      option.disabled = added.has(option.value)
+      option.closest('label')!.hidden = option.disabled
+      if (option.disabled) option.checked = false
+    }
+    block.querySelector<HTMLElement>('.fetched-model-empty')!.hidden = options.some((option) => !option.disabled)
+    block.querySelector<HTMLButtonElement>('[data-pref="add-fetched"]')!.disabled =
+      !options.some((option) => option.checked)
+  }
+  private addFetchedModels(block: HTMLElement) {
+    this.updateFetchedModels(block)
+    const selected = [...block.querySelectorAll<HTMLInputElement>('.fetched-model-list input:checked')]
+    if (!selected.length) return
+    const models = block.querySelector('.models')!
+    const blankIds = [...models.querySelectorAll<HTMLInputElement>('.model-id')].filter(
+      (input) =>
+        !input.value.trim() && !input.closest('.model-row')!.querySelector<HTMLInputElement>('.alias')!.value.trim(),
+    )
+    for (const option of selected) {
+      const blank = blankIds.shift()
+      if (blank) {
+        blank.value = option.value
+      } else models.insertAdjacentHTML('beforeend', modelRow(block.dataset.role!, { id: option.value, name: '' }))
+    }
+    this.updateFetchedModels(block)
+    block.querySelector('.model-status')!.textContent = `${selected.length}개 모델을 추가했습니다.`
+    const next =
+      block.querySelector<HTMLInputElement>('.fetched-model-list input:enabled') ??
+      block.querySelector<HTMLButtonElement>('[data-pref="fetch"]')!
+    next.focus()
+  }
   async fetchModels(b: HTMLButtonElement) {
     const f = fields(b.form!)
-    const block = b.closest('.model-block')!
+    const block = b.closest<HTMLElement>('.model-block')!
     const status = block.querySelector('.model-status')!
     const format = block.querySelector<HTMLSelectElement>('.wire-format')!.value
-    const ctrl = (this.lookup = new AbortController())
+    const ctrl = new AbortController()
+    this.lookups.add(ctrl)
+    this.clearFetchedModels(block)
     b.disabled = true
     status.textContent = '모델 목록을 확인하고 있습니다…'
     try {
@@ -688,17 +870,21 @@ export class StudioSettings extends HTMLElement {
       if (ctrl.signal.aborted || !block.isConnected) return
       if (data?.error) throw responseError(response, body, key)
       const entries: { id?: unknown; name?: unknown }[] = data?.data ?? data?.models
-      const models: string[] = (data.data || data.models || [])
-        .map((m: { id?: string; name?: string }) =>
-          format === 'gemini' ? m.name?.replace(/^models\//, '') : m.id || m.name,
-        )
+      if (!Array.isArray(entries)) throw formatError(response, body, key, '응답에서 모델 목록을 찾지 못했습니다.')
+      const ids = entries
+        .map((m) => (format === 'gemini' ? m?.name : m?.id || m?.name))
+        .filter((id): id is string => typeof id === 'string')
+        .map((id) => (format === 'gemini' ? id.replace(/^models\//, '') : id).trim())
         .filter(Boolean)
+      const models = [...new Set(ids)]
       block.querySelector('datalist')!.innerHTML = models
         .map((id) => `<option value="${esc(id)}"></option>`)
         .join('')
-      status.textContent = models.length
-        ? models.length + '개 · 모델 ID 입력란에서 선택하세요.'
-        : '표시할 모델이 없습니다.'
+      block.querySelector('.fetched-model-list')!.innerHTML = models
+        .map((id) => `<label><input type="checkbox" value="${esc(id)}"><span>${esc(id)}</span></label>`)
+        .join('')
+      this.updateFetchedModels(block)
+      block.querySelector<HTMLElement>('.fetched-models')!.hidden = !models.length
       status.textContent = models.length ? `${models.length}개 모델을 불러왔습니다.` : '표시할 모델이 없습니다.'
     } catch (error) {
       if (!ctrl.signal.aborted && block.isConnected) {
@@ -706,6 +892,7 @@ export class StudioSettings extends HTMLElement {
         notifyError('모델 조회', error)
       }
     } finally {
+      this.lookups.delete(ctrl)
       b.disabled = false
     }
   }
