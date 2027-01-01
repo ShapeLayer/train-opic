@@ -11,7 +11,7 @@ import { supportedKey } from './ai/key-storage.ts'
 import type { Tab } from './settings/settings.ts'
 import type { StudioMenu } from './ui/menu.ts'
 import { playSpeech, stopSpeech, changeRate, prepareVoice } from './voice/player.ts'
-import { entry, coverage, rubric, imBands } from './analysis/assessment.ts'
+import { entry, coverage, rubric, imBands, isAnswerLevel } from './analysis/assessment.ts'
 import './ui/menu.ts'
 import './ui/transcription-picker.ts'
 import { catalog, topics, types, pageSize } from './questions/catalog.ts'
@@ -22,7 +22,7 @@ import { connections } from './settings/settings.ts'
 import { SpeechReview, quoteStart } from './analysis/timeline.ts'
 import { assess, supportsAudioInput, transcribe, timeOriginal } from './ai/api.ts'
 import { notifyError } from './ui/notifications.ts'
-import { changeStudyData, hasHistory, type Feedback, type Answer, type Session } from './storage/study-data.ts'
+import { changeStudyData, clearFeedback, feedbackStatus, hasHistory, type Feedback, type Answer, type Session } from './storage/study-data.ts'
 type ResponseRecord = Answer | null | undefined
 type StudyTask = 'grade' | 'batchgrade' | 'transcribe' | 'batchstt' | 'retime'
 interface Exam {
@@ -429,13 +429,13 @@ function historyDelete(action: 'delete' | 'forget', date: number, label: string)
 register(
   'study-history',
   () => `<section><h2>학습 기록 <small>${records.length}개</small></h2>
-  ${sessions.length ? `<h3>실전 모드</h3>${sessions.map((s) => `<div class="row">${btn('session-' + s.date, 'headphones', `<small>${new Date(s.date).toLocaleString('ko-KR')}</small><span>${s.ids.length}문제 · ${s.feedback ? '종합 평가 완료' : '결과 보기'}</span>`)}${historyDelete('forget', s.date, '시험 결과 삭제')}</div>`).join('')}<h3>개별 답변</h3>` : ''}
+  ${sessions.length ? `<h3>실전 모드</h3>${sessions.map((s) => `<div class="row">${btn('session-' + s.date, 'headphones', `<small>${new Date(s.date).toLocaleString('ko-KR')}</small><span>${s.ids.length}문제 · ${feedbackStatus(s, '종합 평가 완료') || '결과 보기'}</span>`)}${historyDelete('forget', s.date, '시험 결과 삭제')}</div>`).join('')}<h3>개별 답변</h3>` : ''}
 ${
   records
     .map(
       (
         r,
-      ) => `<div class="row">${btn('open-' + r.date, r.blob ? 'mic' : 'file-text', `<small>${new Date(r.date).toLocaleString('ko-KR')}</small><span>Q${pad(r.id + 1)} · ${bank[r.id].topic} · ${bank[r.id].type}　${r.feedback ? '채점 완료' : r.text ? '답변 작성' : time(r.seconds ?? 0)}</span>`)}
+      ) => `<div class="row">${btn('open-' + r.date, r.blob ? 'mic' : 'file-text', `<small>${new Date(r.date).toLocaleString('ko-KR')}</small><span>Q${pad(r.id + 1)} · ${bank[r.id].topic} · ${bank[r.id].type}　${feedbackStatus(r, '채점 완료') || (r.text ? '답변 작성' : time(r.seconds ?? 0))}</span>`)}
 ${historyDelete('delete', r.date, '기록 삭제')}</div>`,
     )
     .join('') || '<p class="empty">녹음하거나 답변을 작성하면 이 브라우저에 기록이 저장됩니다.</p>'
@@ -505,7 +505,7 @@ function storeSession(session: Session) {
 function invalidate(date: number) {
   for (const session of sessions)
     if (session.dates.includes(date) && session.feedback) {
-      session.feedback = ''
+      clearFeedback(session)
       storeSession(session)
     }
 }
@@ -954,8 +954,8 @@ async function transcribeRecord(r: Answer, signal: AbortSignal, progress: Progre
     text,
     metrics,
     sttModel: config.stt.name + ' ' + config.stt.model,
-    feedback: '',
   })
+  clearFeedback(r)
   invalidate(r.date)
   await db('put', r)
 }
@@ -1036,7 +1036,9 @@ async function run(task: StudyTask) {
       })
       const target = batch ? exam?.session : record
       if (!target) return
-      target.feedback = result
+      target.feedback = result.feedback
+      if (isAnswerLevel(result.level)) target.level = result.level
+      else delete target.level
       target.assessedBy = [
         config.ai.name,
         config.ai.model,
@@ -1052,7 +1054,7 @@ async function run(task: StudyTask) {
       const metrics = await timeOriginal(record.blob, record.original, signal, progress)
       signal.throwIfAborted()
       record.metrics = metrics
-      record.feedback = ''
+      clearFeedback(record)
       invalidate(record.date)
       save()
     } else if (batch && exam) {
@@ -1200,7 +1202,7 @@ document.addEventListener('input', ({ target }) => {
       attachment.disabled = record.text !== record.original
       if (attachment.disabled) attachment.checked = false
     }
-    record.feedback = ''
+    clearFeedback(record)
     $('.feedback').textContent = ''
     $('#answerSource').textContent = answerSource()
     save()
@@ -1356,7 +1358,7 @@ async function handle(action: string, target?: HTMLButtonElement): Promise<void>
   <a target="_blank" rel="noopener noreferrer" href="https://www.actfl.org/assessments/postsecondary-assessments/oral-proficiency-interview-computer-opic">ACTFL 평가 요소 ↗</a></section>`)
   if (id === 'restore' && record?.original) {
     record.text = record.original
-    record.feedback = ''
+    clearFeedback(record)
     save()
     return showPanel('review')
   }

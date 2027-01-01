@@ -1,7 +1,8 @@
-import type { Transcript } from '../analysis/assessment.ts'
+import { isAnswerLevel, type AnswerLevel, type Transcript } from '../analysis/assessment.ts'
 export interface Feedback {
   feedback?: string
   assessedBy?: string
+  level?: AnswerLevel
 }
 export interface Answer extends Transcript, Feedback {
   id: number
@@ -23,6 +24,14 @@ export interface Removal {
 export interface StudyData {
   answers: Answer[]
   sessions: Session[]
+}
+export function feedbackStatus(result: Feedback, label: string) {
+  return result.feedback ? label + (isAnswerLevel(result.level) ? '(' + result.level + ')' : '') : ''
+}
+export function clearFeedback(result: Feedback) {
+  delete result.feedback
+  delete result.assessedBy
+  delete result.level
 }
 export function hasHistory(answer: Answer) {
   return !!(

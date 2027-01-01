@@ -22,7 +22,15 @@ export const imBands = {
   IM2: '일상 과제의 요지를 유지하면서 관련 이유, 예시나 순서를 연결한다. 단순한 요청과 질문을 처리하지만 여러 조건을 조율하거나 사건을 자세히 풀 때 연결이 불안정하다.',
   IM3: '익숙한 상황에서 구체적인 정보를 골라 유기적으로 확장한다. 질문의 변화에 맞춰 표현을 바꾸거나 문제와 대안을 연결하는 모습이 나타난다. 낯선 상황의 문단 서술까지 폭넓게 성공했다는 근거는 제한적이다.',
 }
-const levels = ['NL', 'NM', 'NH', 'IL', ...Object.keys(imBands), 'IH', 'AL']
+const levels = ['NL', 'NM', 'NH', 'IL', ...(Object.keys(imBands) as (keyof typeof imBands)[]), 'IH', 'AL'] as const
+export type AnswerLevel = (typeof levels)[number] | 'IM'
+export function isAnswerLevel(value: unknown): value is AnswerLevel {
+  return value === 'IM' || levels.some((level) => level === value)
+}
+export interface AssessmentReport {
+  feedback: string
+  level?: AnswerLevel | '보류'
+}
 const imGuide = Object.entries(imBands)
   .map(([name, description]) => name + ' · ' + description)
   .join('\n')
@@ -150,14 +158,14 @@ export function instructions(batch: boolean, audio = false, limited = false, tas
     }),
   ].join('\n')
 }
-export function report(text: string, items: Entry[], batch = false, limited = false) {
+export function reportWithLevel(text: string, items: Entry[], batch = false, limited = false): AssessmentReport {
   let data
   try {
     data = JSON.parse(text.replace(/^\s*```(?:json)?/i, '').replace(/```\s*$/, ''))
   } catch {
-    return '형식 확인 실패 · 등급 보류\n아래는 검증하지 않은 모델 응답입니다.\n\n' + text
+    return { feedback: '형식 확인 실패 · 등급 보류\n아래는 검증하지 않은 모델 응답입니다.\n\n' + text }
   }
-  if (!data || typeof data !== 'object') return '형식 확인 실패 · 등급 보류'
+  if (!data || typeof data !== 'object') return { feedback: '형식 확인 실패 · 등급 보류' }
   type Evidence = { number: number; quote: string; comment?: string; revision?: string }
   const valid: Evidence[] = (Array.isArray(data.evidence) ? data.evidence : []).filter((e: Evidence) => {
     const row = items.find((r) => r.number === Number(e?.number))
@@ -172,15 +180,15 @@ export function report(text: string, items: Entry[], batch = false, limited = fa
   const complete = Object.keys(fields).every((k) => typeof data[k] === 'string' && data[k].trim())
   const enough = new Set(valid.map((e) => Number(e.number))).size >= (batch ? 2 : 1)
   const proposed = typeof data.level === 'string' ? data.level.trim().toUpperCase() : ''
-  const supported = levels.includes(proposed) || proposed === 'IM'
+  const supported = isAnswerLevel(proposed)
   const canRate = !limited && complete && enough && supported
-  const rank = levels.indexOf(proposed)
+  const rank = levels.findIndex((level) => level === proposed)
   const neighbors = [levels[rank - 1], levels[rank + 1]]
   const boundary = typeof data.boundary === 'string' ? data.boundary.trim() : ''
   const compared = boundary
     .toUpperCase()
     .match(/\b(?:IL|IM[123]|IH)\b/g)
-    ?.some((code: string) => neighbors.includes(code))
+    ?.some((code: string) => neighbors.some((neighbor) => neighbor === code))
   const isBand = Object.hasOwn(imBands, proposed)
   const level = !canRate ? '보류' : isBand && !compared ? 'IM' : proposed
   const lines = [(batch ? '모의시험 추정 등급' : '이 답변의 참고 수준') + ' · ' + level]
@@ -218,7 +226,11 @@ export function report(text: string, items: Entry[], batch = false, limited = fa
       lines.push('다시 써 볼 표현\n' + data.pattern.trim())
   }
   if (data.next) lines.push('다음 연습\n' + data.next)
-  return lines.join('\n\n')
+  return { feedback: lines.join('\n\n'), level }
+}
+
+export function report(text: string, items: Entry[], batch = false, limited = false) {
+  return reportWithLevel(text, items, batch, limited).feedback
 }
 
 export function coverage(items: Entry[]) {

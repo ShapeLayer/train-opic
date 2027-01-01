@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { entry, coverage, report, measure } from '../src/analysis/assessment.ts'
+import { entry, coverage, report, reportWithLevel, measure } from '../src/analysis/assessment.ts'
 import { apiURL, assess, preset, graders, supportsAudioInput } from '../src/ai/api.ts'
 import { APIError } from '../src/ai/api-errors.ts'
 
@@ -48,6 +48,9 @@ test('Reports withhold grades for missing evidence, made-up quotes and missing f
   assert.doesNotMatch(wrong, /fabricated/)
   assert.match(report('invalid', items), /보류/)
   assert.match(report(JSON.stringify(output), items, false, true), /보류/)
+  assert.equal(reportWithLevel('invalid', items).level, undefined)
+  assert.equal(reportWithLevel(JSON.stringify(output), items, true, true).level, '보류')
+  assert.equal(reportWithLevel(JSON.stringify({ ...output, level: 'IM2' }), items, true).level, 'IM')
 })
 test('Audio statistics exclude leading and trailing quiet, and flag silence', () => {
   const pcm = new Float32Array(16000 * 6)
@@ -92,7 +95,8 @@ test('All grading adapters separate instructions and answers and handle supporte
       )
     }
     const result = await assess(config, '', items, new AbortController().signal, { batch: true })
-    assert.match(result, /등급 · IH/)
+    assert.match(result.feedback, /등급 · IH/)
+    assert.equal(result.level, 'IH')
   }
 })
 

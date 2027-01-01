@@ -1,4 +1,5 @@
 import { portableSettings, type BackupSettings } from './backup-settings.ts'
+import { isAnswerLevel } from '../analysis/assessment.ts'
 import { hasHistory, retained, type Answer, type Session, type StudyData } from './study-data.ts'
 import type { Metrics, Span } from '../analysis/timing.ts'
 
@@ -99,6 +100,7 @@ function checkRow(row: Answer | Session, seen: Set<number>) {
   check(Number.isSafeInteger(row.date) && row.date > 0 && row.date <= 8640000000000000 && !seen.has(row.date))
   seen.add(row.date)
   check([row.feedback, row.assessedBy].every((s) => s === undefined || typeof s === 'string'))
+  check(row.level === undefined || (row.feedback && isAnswerLevel(row.level)))
 }
 interface StoredAnswer extends Answer {
   audio?: { size: number; type: string; name?: string }
@@ -133,6 +135,7 @@ export async function unpackStudy(file: Blob, questionCount: number): Promise<Ba
           'metrics',
           'feedback',
           'assessedBy',
+          'level',
         ].includes(k),
       ),
     )
@@ -160,7 +163,7 @@ export async function unpackStudy(file: Blob, questionCount: number): Promise<Ba
   seen.clear()
   for (const s of data.sessions) {
     checkRow(s, seen)
-    check(Object.keys(s).every((k) => ['date', 'ids', 'dates', 'feedback', 'assessedBy'].includes(k)))
+    check(Object.keys(s).every((k) => ['date', 'ids', 'dates', 'feedback', 'assessedBy', 'level'].includes(k)))
     check(Array.isArray(s.ids) && s.ids.length > 0 && s.ids.every(validId))
     check(
       Array.isArray(s.dates) &&

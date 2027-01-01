@@ -109,7 +109,7 @@ export function connection(mode: string, env: NodeJS.ProcessEnv): Connection {
 
 async function grade({ config, key }: Connection, item: ReturnType<typeof entry>) {
   const signal = AbortSignal.timeout(180_000)
-  let result: string
+  let result: Awaited<ReturnType<typeof assess>>
   for (let attempt = 0; ; attempt++) {
     try {
       result = await assess(config, key, [item], signal)
@@ -120,7 +120,7 @@ async function grade({ config, key }: Connection, item: ReturnType<typeof entry>
       await sleep(2000 * 2 ** attempt, undefined, { signal })
     }
   }
-  const actual = /^이 답변의 참고 수준 · (\S+)/.exec(result)?.[1]
+  const actual = result.level
   if (!actual) throw Error('응답 형식 오류')
   return actual
 }

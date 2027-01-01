@@ -5,7 +5,7 @@ export type Config = ReturnType<typeof preset> & { audioInput?: boolean }
 type Presets = Record<string, string[]>
 export type Progress = (status: string) => void
 import { measure, readWords, type Word } from '../analysis/timing.ts'
-import { instructions, report, coverage } from '../analysis/assessment.ts'
+import { instructions, reportWithLevel, coverage } from '../analysis/assessment.ts'
 // Presets specify the wire format, full URL, suggested model and optional auth override.
 export const graders: Presets = {
   'LM Studio': ['chat', 'http://localhost:1234/v1/chat/completions', 'local-model'],
@@ -265,7 +265,7 @@ export async function assess(
   progress?.('AI 채점 중…')
   const result = await send(c, key, body, signal)
   signal.throwIfAborted()
-  return report(result, items, batch, limited)
+  return reportWithLevel(result, items, batch, limited)
 }
 function base64(file: Blob) {
   return new Promise<string>((resolve, reject) => {

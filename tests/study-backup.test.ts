@@ -11,9 +11,10 @@ const answer = {
   original: text,
   metrics: measure(new Float32Array(16000), text),
   feedback: '평가',
+  level: 'IH' as const,
   blob,
 }
-const session = { date: 50, ids: [3, 2, 1], dates: [45, null, 44], feedback: '종합 평가' }
+const session = { date: 50, ids: [3, 2, 1], dates: [45, null, 44], feedback: '종합 평가', level: 'IM2' as const }
 const backup = packStudy({
   answers: [
     answer,
@@ -26,6 +27,7 @@ test('Backup restores recordings, timing and exam references without encoding au
   assert.deepEqual(sessions, [session])
   assert.deepEqual(answers[0].metrics, answer.metrics)
   assert.equal(answers[0].feedback, '평가')
+  assert.equal(answers[0].level, 'IH')
   assert.equal(answers[0].original, text)
   assert.equal(answers[0].text, 'edited')
   assert.equal((answers[0].blob as File).name, blob.name)
@@ -45,6 +47,7 @@ test('Reject invalid files, question references, duplicates and unsafe metrics b
     packStudy({ answers: [answer, answer], sessions: [] }),
     packStudy({ answers: [answer], sessions: [{ ...session, ids: [1, 2, 3] }] }),
     packStudy({ answers: [{ ...answer, metrics: { seconds: '<img>' as unknown as number } }], sessions: [] }),
+    packStudy({ answers: [{ ...answer, level: '보류' as typeof answer.level }], sessions: [] }),
   ])
     await assert.rejects(unpackStudy(invalid, 4))
   await assert.rejects(unpackStudy(backup, 3))
@@ -60,6 +63,7 @@ test('Recording and written history can be exported separately and recombined wi
   const review = await unpackStudy(packStudy(selectedStudy(source, false, true)), 5)
   assert.equal(audio.answers[0].text, '')
   assert.equal(audio.answers[0].feedback, undefined)
+  assert.equal(audio.answers[0].level, undefined)
   assert.equal(audio.sessions.length, 0)
   assert.equal(review.answers[0].blob, undefined)
   assert.equal(review.sessions[0].feedback, session.feedback)
@@ -69,6 +73,7 @@ test('Recording and written history can be exported separately and recombined wi
   ]) {
     const result = mergeAnswer(a.answers[0], b.answers[0], false)!
     assert.equal(result.text, answer.text)
+    assert.equal(result.level, answer.level)
     assert.deepEqual(await result.blob!.arrayBuffer(), await blob.arrayBuffer())
     assert.equal(mergeAnswer(result, b.answers[0], false), null)
     assert.ok(mergeAnswer(result, b.answers[0], true)?.blob)
