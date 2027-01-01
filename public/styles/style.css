@@ -984,7 +984,6 @@ question-list .row b {
   }
 }
 
-.metrics,
 .original,
 .feedback:not(:empty) {
   margin: 16px 0;
@@ -995,13 +994,65 @@ question-list .row b {
   line-height: 1.7;
   overflow-wrap: anywhere;
 }
-.metrics b,
 #answerSource {
   display: block;
   margin-top: 8px;
 }
-.metrics b {
-  margin: 0 0 6px;
+transcription-picker {
+  display: block;
+  margin: 12px 0;
+}
+transcription-picker summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 9px 12px;
+  list-style: none;
+  border: 1px solid var(--line);
+  border-radius: var(--control-radius);
+  background: white;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+transcription-picker summary::-webkit-details-marker {
+  display: none;
+}
+.transcription-picker-arrow {
+  display: flex;
+}
+transcription-picker details[open] .transcription-picker-arrow {
+  transform: rotate(180deg);
+}
+.transcription-options {
+  display: grid;
+  gap: 4px;
+  margin-top: 12px;
+}
+.transcription-options > strong,
+.transcription-options > small {
+  padding-inline: 10px;
+}
+.transcription-options button {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  text-align: left;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.transcription-options button[aria-pressed="true"] {
+  border-color: var(--accent);
+  background: var(--hover-accent);
+}
+.transcription-option-icon {
+  display: flex;
+  color: var(--accent);
+}
+.transcription-options small {
+  color: var(--muted);
 }
 .original summary {
   cursor: pointer;
@@ -1089,21 +1140,16 @@ speech-review {
   display: block;
   margin: 18px 0;
 }
-.sync-header,
+speech-review > audio {
+  display: block;
+  width: 100%;
+}
 .legend,
 .pace-bars {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
   gap: 8px;
-}
-.sync-header strong {
-  margin-right: auto;
-}
-.sync-header output {
-  font:
-    13px ui-monospace,
-    monospace;
 }
 .legend {
   margin: 10px 0;
@@ -1199,12 +1245,6 @@ speech-review [aria-current='true'] {
   background: #fff2e6;
   padding: 4px 7px;
   font-size: 14px;
-}
-.metrics + speech-review {
-  margin-top: 12px;
-}
-.sync-header button {
-  min-width: 85px;
 }
 .ribbon button,
 .pace .gap-tag,

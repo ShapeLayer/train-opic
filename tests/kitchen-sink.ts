@@ -54,7 +54,13 @@ const samples = [
 <div class="pager">${btn('prev', 'chevron-left', '이전 문제', 'outline', 'disabled')}<div><b>01</b> / ${bank.length}</div>${btn('next', '', '다음 문제' + icon('chevron-right'), 'outline')}</div>`,
   `<div class="playback"><audio controls preload="metadata" src="${clip}"></audio><a aria-label="예시 음성 다운로드" download href="${clip}">${icon('download')}</a></div>
 <small>단어를 균등하게 나눈 재생 예시로 실제 발화 시각과 다릅니다. 아래 수치는 표시 상태를 확인하기 위한 샘플입니다.</small>
-<speech-review></speech-review><div class="metrics"><b>원본 녹음 분석</b>녹음 46.8초 · 전사 89단어 · 약 119단어/분</div>
+<transcription-picker><details><summary><span>Whisper Base · 다운로드 완료</span>${icon('chevron-down', 16)}</summary>
+<div class="transcription-options"><strong>브라우저에서 전사</strong>
+<button type="button" aria-pressed="true"><span class="transcription-option-icon">${icon('check', 16)}</span><span>Whisper Base</span><small>다운로드 완료</small></button>
+<button type="button" aria-pressed="false"><span class="transcription-option-icon">${icon('download', 16)}</span><span>Whisper Small</span><small>다운로드 필요</small></button></div>
+<div class="transcription-options"><strong>AI 연결</strong>
+<button type="button" aria-pressed="false"><span class="transcription-option-icon">${icon('external-link', 16)}</span><span>OpenAI · whisper-1</span><small>외부 연결</small></button></div></details></transcription-picker>
+<speech-review></speech-review>
 <div class="legend"><span class="sound-tag">Um,</span><span class="phrase-tag">you know,</span><span class="repeated">I I</span><span class="gap-tag">쉼 1.2초</span></div>
 <div class="pace"><div class="pace-bars">${[92, 141, 124, 86].map((n, i) => `<button class="pace-bar" style="--bar:${n / 1.5}%" aria-pressed="false">${n}<small>0:${i}0</small></button>`).join('')}</div></div>
 <details class="original"><summary>전사 원본 확인</summary><p lang="en">${bank[0].en}</p></details>

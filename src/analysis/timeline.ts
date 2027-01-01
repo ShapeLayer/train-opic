@@ -31,12 +31,11 @@ export class SpeechReview extends HTMLElement {
     const { signal } = this.controller
     this.audio = audio
     this.showError = notice
-    this.innerHTML = `<div class="sync-header"><strong>전사 원본 듣기</strong><button type="button" class="outline">재생</button><output aria-live="off">0:00.00</output></div>
-    <div class="legend"><span class="sound-tag">음성 필러 후보</span><span class="phrase-tag">담화 표현 후보</span><span class="repeated">반복</span><span class="gap-tag">쉼</span></div>
+    this.innerHTML = `<div class="legend"><span class="sound-tag">음성 필러로 인식됨</span><span class="phrase-tag">담화 표현으로 인식됨</span><span class="repeated">반복</span><span class="gap-tag">쉼</span></div>
     <div lang="en" class="ribbon" aria-label="단어별 전사 원본"></div>
     <small class="cue"></small><div class="pace"></div>`
-    const play = this.querySelector('button')!
-    const clock = this.querySelector('output')!
+    audio.controls = true
+    this.prepend(audio)
     const ribbon = this.querySelector<HTMLElement>('.ribbon')!
     const cue = this.querySelector<HTMLElement>('.cue')!
     const pace = this.querySelector<HTMLElement>('.pace')!
@@ -115,9 +114,6 @@ export class SpeechReview extends HTMLElement {
     let active: HTMLElement | undefined, bar: HTMLElement | undefined
     function sync() {
       const time = audio.currentTime
-      const label = audio.paused ? '재생' : '일시 정지'
-      if (clock.textContent !== stamp(time)) clock.textContent = stamp(time)
-      if (play.textContent !== label) play.textContent = label
       const current = audio.ended ? undefined : (at(gaps, time) ?? at(words, time))
       if (current !== active) {
         active?.removeAttribute('aria-current')
@@ -147,10 +143,7 @@ export class SpeechReview extends HTMLElement {
       'click',
       (e) => {
         const button = (e.target as Element).closest('button')
-        if (button === play) {
-          if (audio.paused) audio.play().catch(() => notice('녹음을 재생할 수 없습니다.'))
-          else audio.pause()
-        } else if (button?.dataset.seek) this.playFrom(Number(button.dataset.seek))
+        if (button?.dataset.seek) this.playFrom(Number(button.dataset.seek))
       },
       { signal },
     )

@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { voiceCache, scanModels, removeModel } from '../src/storage/model-storage.ts'
+import { cachedWhisperModels, voiceCache, scanModels, removeModel } from '../src/storage/model-storage.ts'
 
 function mockCache(entries: [string, number][]) {
   const files = new Map(entries)
@@ -62,4 +62,22 @@ test('Inspecting an empty browser does not create model caches', async () => {
     }),
     [],
   )
+})
+
+test('Whisper readiness distinguishes complete downloads from partial and legacy caches', async () => {
+  const root = (model: string) => `https://huggingface.co/onnx-community/whisper-${model}.en_timestamped/resolve/main/`
+  const files = [
+    'config.json', 'generation_config.json', 'tokenizer.json', 'tokenizer_config.json', 'preprocessor_config.json',
+    'onnx/encoder_model_quantized.onnx', 'onnx/decoder_model_merged_quantized.onnx',
+  ]
+  const partial = files.slice(0, -1)
+  const cache = mockCache([
+    ...files.map((file): [string, number] => [root('base') + file, 1]),
+    ...partial.map((file): [string, number] => [root('tiny') + file, 1]),
+    ['https://huggingface.co/Xenova/whisper-tiny.en/resolve/main/' + files.at(-1), 1],
+  ])
+  const storage = { keys: async () => ['transformers-cache'], open: async () => cache }
+  assert.deepEqual(await cachedWhisperModels(storage), new Set(['base']))
+  cache.files.set(root('tiny') + files.at(-1), 1)
+  assert.deepEqual(await cachedWhisperModels(storage), new Set(['tiny', 'base']))
 })

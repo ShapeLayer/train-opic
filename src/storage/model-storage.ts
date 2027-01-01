@@ -78,6 +78,22 @@ export async function scanModels(storage: ModelStorage) {
   return [...groups.values()].sort((a, b) => b.bytes - a.bytes)
 }
 
+export async function cachedWhisperModels(storage: ModelStorage) {
+  const cached = new Set<string>()
+  if (!(await storage.keys()).includes(whisperCache)) return cached
+  const cache = await storage.open(whisperCache)
+  const urls = new Set((await cache.keys()).map(({ url }) => url))
+  const files = [
+    'config.json', 'generation_config.json', 'tokenizer.json', 'tokenizer_config.json', 'preprocessor_config.json',
+    'onnx/encoder_model_quantized.onnx', 'onnx/decoder_model_merged_quantized.onnx',
+  ]
+  for (const model of ['tiny', 'base', 'small']) {
+    const root = `https://huggingface.co/onnx-community/whisper-${model}.en_timestamped/resolve/main/`
+    if (files.every((file) => urls.has(root + file))) cached.add(model)
+  }
+  return cached
+}
+
 export async function removeModel(item: CacheItem) {
   for (const file of item.files) await item.cache.delete(file)
 }

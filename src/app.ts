@@ -13,6 +13,7 @@ import type { StudioMenu } from './ui/menu.ts'
 import { playSpeech, stopSpeech, changeRate, prepareVoice } from './voice/player.ts'
 import { entry, coverage, rubric, imBands } from './analysis/assessment.ts'
 import './ui/menu.ts'
+import './ui/transcription-picker.ts'
 import { catalog, topics, types, pageSize } from './questions/catalog.ts'
 import { esc, pad, icon, btn, options, tabs, header, questionCard, wave } from './ui/ui.ts'
 import { playlist, practiceFor } from './analysis/coaching.ts'
@@ -283,27 +284,19 @@ register('voice-recorder', () => {
   <div class="recording" ${audio ? 'hidden' : ''}>${wave()}${btn('record', 'mic', '녹음 시작', 'primary')}${wave()}</div>
   ${
     audio
-      ? `<div class="playback"><audio controls src="${objectURL}"></audio>
+      ? `<div class="playback"><audio controls aria-label="내 답변 녹음" src="${objectURL}"></audio>
   <a href="${objectURL}" download="${audio instanceof File && audio.name ? esc(audio.name) : 'opic-' + record!.date + '.' + (audio.type.includes('mp4') ? 'mp4' : audio.type.includes('ogg') ? 'ogg' : 'webm')}" aria-label="녹음 다운로드">${icon('download')}</a>${btn('redo', 'refresh-cw', '다시 녹음')}</div>`
       : ''
   }`
 })
-function observations(r: ResponseRecord) {
-  const m = r?.metrics
-  const t = m?.timeline
+function transcriptReview(r: ResponseRecord) {
+  const t = r?.metrics?.timeline
   const retry =
     r?.blob && r.original && !t?.timed
       ? `<p>단어 시간이 없습니다. 기기에서 Whisper Tiny로 전사 원본과 일치하는 단어를 찾을 수 있습니다. 첫 사용 시 모델을 다운로드합니다.</p>
       <div class="tools">${btn('retime', 'refresh-cw', '기기에서 단어 시간 찾기', 'outline')}${taskProgress('retime')}</div>`
       : ''
-  if (!m) return retry
-  const stats = m.lowSignal
-    ? '음량이 너무 작아 속도와 쉼을 계산할 수 없습니다.'
-    : `<div>녹음 ${m.seconds}초 · 전사 ${m.wordCount}단어${m.wordsPerMinute != null ? ' · 약 ' + m.wordsPerMinute + '단어/분' : ''}</div>
-  <div>${t?.first != null ? '첫 소리 ' + t.first + '초 · ' : ''}0.8초 이상 쉼 ${m.pausesOver800ms}회 (${m.pauseSeconds}초)${t?.activeWpm != null ? ' · 쉼 제외 ' + t.activeWpm + '단어/분' : ''}</div>
-  <div>연속 반복 ${m.adjacentRepeats}회${t ? ' · 음성 필러 후보 ' + t.markers.filter((x) => x.kind === 'sound').length + '회 · 담화 표현 후보 ' + t.markers.filter((x) => x.kind === 'phrase').length + '회' : ''}</div>
-  <small>처음과 끝의 무음은 제외합니다. 잡음이나 전사 오류가 수치에 영향을 줍니다.</small>`
-  return `<div class="metrics"><b>원본 녹음 분석</b>${stats}${t?.timed ? '<div>시간이 확인된 단어 ' + t.timed + ' / ' + m.wordCount + '개</div>' : ''}</div>${r?.blob && t ? '<speech-review></speech-review>' : ''}${retry}`
+  return (r?.blob && t ? '<speech-review></speech-review>' : '') + retry
 }
 window.addEventListener('audio-output-error', () =>
   notice('선택한 출력 장치를 사용할 수 없습니다. 설정 → 오디오 장치에서 확인하세요.'),
@@ -370,11 +363,11 @@ function details() {
     .map((s) => btn('session-' + s.date, 'chevron-left', '실전 결과로 돌아가기', 'outline'))
     .join('')}
   <h3>답변 전사 ${btn('settings', 'settings', '설정')}</h3>
-  <p>${esc(config.stt.name)} · ${esc(config.stt.model)} ${config.stt.format === 'local' ? '· 첫 사용 시 모델 다운로드' : '· 전사 시 녹음이 설정한 API로 전송됩니다.'}</p>
+  <transcription-picker></transcription-picker>
   <div class="tools">${btn('transcribe', 'file-text', '녹음 전사', 'outline', record?.blob ? '' : 'disabled')}
   ${taskProgress('transcribe')}
   ${btn('import', 'headphones', '녹음 파일 열기')}<input type="file" accept="audio/*" id="file" hidden></div>
-  ${observations(record)}
+  ${transcriptReview(record)}
   ${record?.original ? `<details class="original"><summary>전사 원본 확인 · ${esc(record.sttModel)}</summary><p lang="en">${esc(record.original)}</p>${btn('restore', 'refresh-cw', '원본으로 되돌리기', 'outline')}</details>` : ''}
   <strong id="answerSource">${answerSource()}</strong>
   <textarea id="answer" rows="5" aria-label="영어 답변" placeholder="녹음 후 전사하거나 영어 답변을 직접 입력하세요.">${esc(record?.text)}</textarea>
@@ -662,8 +655,7 @@ function settings(tab: Tab = 'connections', profileId?: string) {
     menu.hidden = false
     syncKeyLock()
     if (page === 'practice' && panel === 'review') {
-      $('.detail').innerHTML = details()
-      mountReview()
+      replaceDetails($('.detail'))
     } else if (page === 'exam' && exam?.done) render()
     else {
       const player = $('audio')
@@ -947,10 +939,12 @@ async function run(task: StudyTask) {
   const trigger = $(`[data-action="${task}"]`)
   const triggerFocused = document.activeElement === trigger
   const answer = document.querySelector<HTMLTextAreaElement>('#answer')
+  const picker = document.querySelector<HTMLElement>('transcription-picker')
   const answerReadOnly = answer?.readOnly ?? false
   const attachmentDisabled = attachment?.disabled ?? false
   actions.forEach((button) => { button.disabled = true })
   $('studio-menu').inert = true
+  if (picker) picker.inert = true
   if (answer) answer.readOnly = true
   if (attachment) attachment.disabled = true
   inline.hidden = cancel.hidden = false
@@ -1014,6 +1008,7 @@ async function run(task: StudyTask) {
   } finally {
     busy = null
     $('studio-menu').inert = false
+    if (picker) picker.inert = false
     actions.forEach((button) => { button.disabled = false })
     if (answer) answer.readOnly = answerReadOnly
     if (attachment) attachment.disabled = attachmentDisabled
@@ -1084,6 +1079,12 @@ function updateMenu() {
   })
 }
 // Keep the recorder mounted during in-place practice actions.
+function replaceDetails(detail: HTMLElement) {
+  const player = detail.querySelector('speech-review audio')
+  if (player) $('voice-recorder .playback').prepend(player)
+  detail.innerHTML = details()
+  mountReview()
+}
 function showPanel(next: string) {
   if ($('[data-action="sample"][data-speaking]')) stopSpeech()
   panel = next
@@ -1094,8 +1095,7 @@ function showPanel(next: string) {
   }
   const detail = $('.detail')
   detail.hidden = !panel
-  detail.innerHTML = details()
-  mountReview()
+  replaceDetails(detail)
   if (panel)
     detail.scrollIntoView({
       block: 'nearest',
