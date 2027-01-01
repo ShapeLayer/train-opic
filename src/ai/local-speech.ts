@@ -1,5 +1,6 @@
 import { readWords, type Word } from '../analysis/timing.ts'
 import { downloadEvents, downloads, finishDownload, updateDownload } from '../storage/downloads.ts'
+import { autoDownloadLocalModels } from '../settings/settings-reset.ts'
 import type { Progress } from './api.ts'
 
 let worker: Worker | undefined
@@ -68,7 +69,8 @@ function prepare(size: string) {
   return result
 }
 
-export function prepareWhisper(size: string) {
+export function prepareWhisper(size: string, requested = false) {
+  if (!requested && !autoDownloadLocalModels()) return
   void prepare(size).catch(() => {}) // Failure is reported in the notification.
 }
 

@@ -1,4 +1,5 @@
 import { downloads, finishDownload, updateDownload } from '../storage/downloads.ts'
+import { autoDownloadLocalModels } from '../settings/settings-reset.ts'
 import { routeAudio } from './audio-devices.ts'
 import { clipIndex } from './clips.ts'
 
@@ -40,7 +41,8 @@ function notify(value: VoiceStatus) {
   status = value
   window.dispatchEvent(new CustomEvent('voice-status', { detail: value }))
 }
-export function prepareVoice(voice: string) {
+export function prepareVoice(voice: string, requested = false) {
+  if (!requested && !autoDownloadLocalModels()) return
   if (!['af_heart', 'am_michael'].includes(voice) || worker) return
   try {
     notify(0)
@@ -256,7 +258,7 @@ export function playSpeech({
     if (voice === 'system') return playSystem(job, text, speed)
     const index = clipIndex.get(text)
     if (voice === 'instant' && index !== undefined) return playClip(job, index, speed)
-    prepareVoice(voice === 'instant' ? 'af_heart' : voice)
+    prepareVoice(voice === 'instant' ? 'af_heart' : voice, true)
     if (status !== 'ready') {
       onFallback?.(status)
       return playSystem(job, text, speed, index)
