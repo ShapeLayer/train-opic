@@ -23,9 +23,26 @@ import { SpeechReview, quoteStart } from './analysis/timeline.ts'
 import { assess, supportsAudioInput, transcribe, timeOriginal } from './ai/api.ts'
 import { formats, routesFor } from './ai/connections.ts'
 import { notifyError } from './ui/notifications.ts'
-import { changeStudyData, clearFeedback, feedbackStatus, hasHistory, type Feedback, type Answer, type Session } from './storage/study-data.ts'
+import {
+  changeStudyData, clearFeedback, commitStudyResult, feedbackStatus, hasHistory, studySnapshot,
+  type Feedback, type Answer, type Session, type StudySnapshot,
+} from './storage/study-data.ts'
 type ResponseRecord = Answer | null | undefined
 type StudyTask = 'grade' | 'batchgrade' | 'transcribe' | 'batchstt' | 'retime'
+interface StudyJob {
+  id: number
+  scope: string
+  task: StudyTask
+  title: string
+  status: string
+  controller: AbortController
+  local: boolean
+  started?: boolean
+  percent?: number
+}
+const studyJobs = new Map<string, StudyJob>()
+let jobSequence = 0
+let studyQueue = Promise.resolve()
 interface Exam {
   items: Question[]
   index: number
@@ -69,7 +86,6 @@ let topic = '전체 주제',
   record: ResponseRecord,
   objectURL: string | null,
   exam: Exam | null,
-  busy: AbortController | null,
   recorder: MediaRecorder | null,
   pending = false
 let previousFilters: {
@@ -328,10 +344,10 @@ function mountReview() {
   fragment.append(content.slice(cursor))
   feedback.replaceChildren(fragment)
 }
-function answerSource() {
-  return !record?.original
+function answerSource(answer = record) {
+  return !answer?.original
     ? '직접 입력 또는 이전 기록'
-    : record.original === record.text
+    : answer.original === answer.text
       ? 'STT 원본'
       : '수정본'
 }
@@ -344,7 +360,47 @@ function audioOption(label: string, enabled = true) {
     : ''
 }
 function taskProgress(task: StudyTask) {
-  return `<span class="task-progress" data-task="${task}" hidden><span role="status"></span><button type="button" class="outline" hidden>취소</button></span>`
+  const job = studyJobs.get(studyScope(task))
+  return `<span class="task-progress" data-task="${task}" ${job?.task === task ? '' : 'hidden'}>${job?.task === task ? jobProgress(job) : '<span role="status"></span>'}</span>`
+}
+function studyScope(task: StudyTask, answer = record, session = exam?.session) {
+  return task.startsWith('batch') ? 'session-' + session?.date : 'answer-' + answer?.date
+}
+function jobProgress(job: StudyJob, announce = false) {
+  return `<span data-study-job="${job.id}" class="task-progress">
+    <span data-job-status ${announce ? 'role="status"' : ''}>${esc(job.status)}</span>
+    <progress max="100" aria-label="로컬 전사 진행률" ${job.local && job.started && !job.controller.signal.aborted ? '' : 'hidden'} ${job.percent === undefined ? '' : `value="${job.percent}"`}></progress>
+    ${btn('canceljob-' + job.id, 'x', '취소', 'outline', job.controller.signal.aborted ? 'disabled' : '')}
+  </span>`
+}
+function updateJobProgress(job: StudyJob) {
+  document.querySelectorAll(`[data-study-job="${job.id}"]`).forEach((element) => {
+    element.querySelector('[data-job-status]')!.textContent = job.status
+    const bar = element.querySelector('progress')!
+    bar.hidden = !job.local || !job.started || job.controller.signal.aborted
+    if (job.percent === undefined) bar.removeAttribute('value')
+    else bar.value = job.percent
+    element.querySelector('button')!.disabled = job.controller.signal.aborted
+  })
+}
+function showStudyJobs() {
+  const list = $('#study-jobs')
+  list.hidden = !studyJobs.size
+  list.innerHTML = [...studyJobs.values()].map((job) =>
+    `<div class="study-job"><strong>${esc(job.title)}</strong>${jobProgress(job, true)}</div>`,
+  ).join('')
+}
+function showInlineJob(job: StudyJob, outcome?: string) {
+  if (job.scope !== studyScope(job.task)) return
+  const inline = $(`.task-progress[data-task="${job.task}"]`)
+  if (!inline) return
+  inline.hidden = false
+  if (outcome === undefined) inline.innerHTML = jobProgress(job)
+  else {
+    inline.innerHTML = '<span role="status"></span>'
+    inline.firstElementChild!.textContent = outcome
+  }
+}
 function gradingModels() {
   return connections.state.profiles.flatMap((profile) =>
     routesFor(profile, 'ai').flatMap(([route, config], _, routes) =>
@@ -802,7 +858,7 @@ function settings(tab: Tab = 'connections', profileId?: string) {
     syncKeyLock()
     if (page === 'practice' && panel === 'review') {
       replaceDetails($('.detail'))
-    } else if (page === 'exam' && exam?.done) render()
+    } else if (page === 'history' || (page === 'exam' && exam?.done)) render()
     else {
       const player = $('audio')
       if (player) void routeAudio(player)
@@ -1027,148 +1083,190 @@ function studyTransfer(importing: boolean) {
     }
   }
 }
-async function transcribeRecord(r: Answer, signal: AbortSignal, progress: Progress) {
-  if (!r.blob) return
-  let metrics: Transcript['metrics']
-  const text = await transcribe(config.stt, keys.stt, r.blob, signal, progress, (m) => (metrics = m))
-  signal.throwIfAborted()
-  Object.assign(r, {
-    original: text,
-    text,
-    metrics,
-    sttModel: config.stt.name + ' ' + config.stt.model,
-  })
-  clearFeedback(r)
-  invalidate(r.date)
-  await db('put', r)
+function currentStudySource({ row, fingerprint }: StudySnapshot) {
+  const exists = 'ids' in row ? sessions.includes(row) : records.includes(row)
+  return exists && studySnapshot(row).fingerprint === fingerprint
+}
+async function applyStudyResult(
+  sources: StudySnapshot[],
+  result: Answer | Session,
+  signal: AbortSignal,
+  changed: Set<Answer | Session>,
+  invalidateAnswer = false,
+) {
+  const current = () => !signal.aborted && sources.every(currentStudySource)
+  if (!current()) return false
+  const db = await openDatabase()
+  const { saved, invalidated } = await commitStudyResult(db, sources, result, current, invalidateAnswer, signal)
+  if (!saved) return false
+  if (sources.every(currentStudySource)) {
+    const row = sources[0].row
+    clearFeedback(row)
+    Object.assign(row, result)
+    changed.add(row)
+  }
+  for (const date of invalidated) {
+    const session = sessions.find((item) => item.date === date)
+    if (session) {
+      clearFeedback(session)
+      changed.add(session)
+    }
+  }
+  return true
+}
+function showStudyResult(changed: ReadonlySet<Answer | Session>) {
+  if (answered && changed.size) refreshAnswered()
+  if ($('.workspace').hidden) return
+  if (page === 'practice' && panel === 'review' && record && changed.has(record)) {
+    const field = $('textarea')
+    const selection = field && document.activeElement === field
+      ? [field.selectionStart, field.selectionEnd] as const : undefined
+    replaceDetails($('.detail'))
+    if (selection) {
+      const answer = $('textarea')
+      answer.focus({ preventScroll: true })
+      answer.setSelectionRange(...selection)
+    }
+  } else if (
+    (page === 'history' && changed.size) ||
+    (page === 'exam' && exam?.done &&
+      ((exam.session && changed.has(exam.session)) || exam.answers.some((r) => r && changed.has(r))))
+  ) {
+    render()
+  }
 }
 async function run(task: StudyTask) {
   const batch = task.startsWith('batch')
   const isAI = task.endsWith('grade')
   const role = isAI ? 'ai' : 'stt'
+  const answer = record
+  const currentExam = exam
+  const session = currentExam?.session
+  const scope = studyScope(task, answer, session)
+  const target = batch ? session : answer
+  if (studyJobs.has(scope)) return notice('이 기록의 작업이 이미 등록되어 있습니다.')
   const selected = connections.state[role]
   if (task !== 'retime' && !selected) return settings(role)
+  if (!target || (batch && !currentExam)) return
+  const connection = config[role]
   const profile = connections.state.profiles.find((p) => p.id === selected?.id)
-  if (task !== 'retime' && profile?.needsKey && !keys[role]) {
+  if (task === 'grade' && !answer?.text.trim()) return notice('먼저 답변을 전사하거나 직접 입력하세요.')
+  if (!batch && task !== 'grade' && !answer?.blob) return
+  if (task === 'retime' && !answer?.original) return
+  if (task === 'transcribe' && answer?.text &&
+      !confirm('현재 답변과 이전 전사 원본을 새 전사 결과로 바꿀까요?')) return
+  const attachment = isAI ? $('#includeAudio') : undefined
+  const includeAudio = attachment?.checked && !attachment.disabled
+  if (includeAudio && !batch && answer?.text !== answer?.original)
+    return notice('녹음 분석은 원본으로 되돌리거나 음성 첨부를 해제하세요.')
+  const audio = includeAudio ? (batch && currentExam ? examRecordings(currentExam) : answer?.blob) : null
+  const items = batch && currentExam ? examEntries(currentExam) : [entry(q, answer, 1)]
+  const source = studySnapshot(target)
+  const answers = currentExam && batch
+    ? currentExam.answers.flatMap((row, index) => row && currentExam.items[index].topic !== '자기소개'
+      ? [{ snapshot: studySnapshot(row), number: index + 1, answer: { ...row } }]
+      : [])
+    : []
+  const inputs = isAI && batch ? [source, ...answers.map((item) => item.snapshot)] : [source]
+  const warmup = !batch && q.topic === '자기소개'
+  const assessedBy = isAI ? [
+    connection.name,
+    connection.model,
+    batch ? '실전 전사 원본' : answerSource(answer),
+    Array.isArray(audio) && audio.length ? `녹음 ${audio.length}개 포함` : audio instanceof Blob ? '녹음 포함' : '음성 미첨부',
+  ].join(' · ') : ''
+  const savedAnswer = answer ? { ...answer } : undefined
+  const savedTarget = { ...target }
+
+  let key = profile ? connections.key(profile.id) : ''
+  if (task !== 'retime' && profile?.needsKey && !key) {
     if (profile.protectedKey && !connections.unlocked) {
       if (!(await prepareAI('request', role))) return
+      key = connections.key(profile.id)
     }
-    if (!keys[role]) {
-      notice(
-        profile.protectedKey ? '이 연결의 API 키를 다시 등록하세요.' : '이 연결의 API 키를 다시 입력하세요.',
-      )
+    if (!key) {
+      notice(profile.protectedKey ? '이 연결의 API 키를 다시 등록하세요.' : '이 연결의 API 키를 다시 입력하세요.')
       return settings(role, profile.id)
     }
   }
-  if (task === 'grade' && !record?.text?.trim()) return notice('먼저 답변을 전사하거나 직접 입력하세요.')
-  if (
-    task === 'transcribe' &&
-    record?.text &&
-    !confirm('현재 답변과 이전 전사 원본을 새 전사 결과로 바꿀까요?')
-  )
-    return
-  const attachment = isAI ? $('#includeAudio') : undefined
-  const includeAudio = attachment?.checked && !attachment.disabled
-  if (includeAudio && !batch && record?.text !== record?.original)
-    return notice('녹음 분석은 원본으로 되돌리거나 음성 첨부를 해제하세요.')
-  const audio = includeAudio ? (batch && exam ? examRecordings(exam) : record?.blob) : null
-  const selector = `.task-progress[data-task="${task}"]`
-  const inline = $(selector)
-  if (!inline || busy) return
+  if (studyJobs.has(scope)) return
   const controller = new AbortController()
   const { signal } = controller
-  busy = controller
   const operation = isAI ? 'AI 채점' : task === 'retime' ? '단어 시간 찾기' : '음성 전사'
-  const status = inline.querySelector('[role="status"]')!
-  const cancel = inline.querySelector('button')!
-  const actions = [...document.querySelectorAll<HTMLButtonElement>('main button[data-action]:enabled, studio-header button[data-action]:enabled')]
-  const trigger = $(`[data-action="${task}"]`)
-  const triggerFocused = document.activeElement === trigger
-  const answer = document.querySelector<HTMLTextAreaElement>('#answer')
-  const picker = document.querySelector<HTMLElement>('transcription-picker')
-  const answerReadOnly = answer?.readOnly ?? false
-  const attachmentDisabled = attachment?.disabled ?? false
-  actions.forEach((button) => { button.disabled = true })
-  $('studio-menu').inert = true
-  if (picker) picker.inert = true
-  if (answer) answer.readOnly = true
-  if (attachment) attachment.disabled = true
-  inline.hidden = cancel.hidden = false
-  status.textContent = '준비 중…'
-  if (triggerFocused) cancel.focus({ preventScroll: true })
-  let cancelledWithFocus = false
-  cancel.onclick = () => {
-    cancelledWithFocus = document.activeElement === cancel
-    controller.abort()
-    cancel.disabled = true
-    status.textContent = '취소 중…'
+  const title = (batch ? '실전 시험' : 'Q' + pad((answer?.id ?? q.id) + 1)) + ' · ' + operation
+  const job: StudyJob = {
+    id: ++jobSequence, scope, task, title, status: '대기 중…', controller,
+    local: task === 'retime' || (!isAI && connection.format === 'local'),
   }
-  const progress = (msg: string) => {
-    if (!signal.aborted) status.textContent = msg
+  studyJobs.set(scope, job)
+  showStudyJobs()
+  showInlineJob(job)
+  const progress: Progress = (status, percent) => {
+    if (signal.aborted) return
+    Object.assign(job, { status, percent })
+    updateJobProgress(job)
   }
-  let outcome = operation + ' 완료'
-  try {
-    if (isAI) {
-      if (batch && !exam?.session) return
-      const items = batch && exam ? examEntries(exam) : [entry(q, record, 1)]
-      const result = await assess(config.ai, keys.ai, items, signal, {
-        batch,
-        audio,
-        warmup: !batch && q.topic === '자기소개',
-        progress,
-      })
-      const target = batch ? exam?.session : record
-      if (!target) return
-      target.feedback = result.feedback
-      if (isAnswerLevel(result.level)) target.level = result.level
-      else delete target.level
-      target.assessedBy = [
-        config.ai.name,
-        config.ai.model,
-        batch ? '실전 전사 원본' : answerSource(),
-        Array.isArray(audio) && audio.length ? `녹음 ${audio.length}개 포함` : audio instanceof Blob ? '녹음 포함' : '음성 미첨부',
-      ]
-        .filter(Boolean)
-        .join(' · ')
-      if ('dates' in target) await storeSession(target)
-      else save()
-    } else if (task === 'retime') {
-      if (!record?.blob || !record.original) return
-      const metrics = await timeOriginal(record.blob, record.original, signal, progress)
+  const changed = new Set<Answer | Session>()
+  const transcribeAnswer = async (snapshot: StudySnapshot, input: Answer, report: Progress) => {
+    if (!input.blob || !currentStudySource(snapshot)) return false
+    let metrics: Transcript['metrics']
+    const text = await transcribe(connection, key, input.blob, signal, report, (m) => (metrics = m))
+    signal.throwIfAborted()
+    const result = { ...input, original: text, text, metrics, sttModel: connection.name + ' ' + connection.model }
+    clearFeedback(result)
+    return applyStudyResult([snapshot], result, signal, changed, true)
+  }
+  studyQueue = studyQueue.then(async () => {
+    if (studyJobs.get(scope) !== job) return
+    job.started = true
+    let saved = false
+    let failed = false
+    try {
       signal.throwIfAborted()
-      record.metrics = metrics
-      clearFeedback(record)
-      invalidate(record.date)
-      save()
-    } else if (batch && exam) {
-      for (const [i, r] of exam.answers.entries()) {
-        if (!r?.blob || r.original || exam.items[i].topic === '자기소개') continue
-        const update = (msg: string) => progress(i + 1 + '번 · ' + msg)
-        update('전사 중…')
-        await transcribeRecord(r, signal, update)
+      progress('준비 중…')
+      if (!inputs.every(currentStudySource)) return
+      if (isAI) {
+        const result = await assess(connection, key, items, signal, { batch, audio, warmup, progress })
+        signal.throwIfAborted()
+        clearFeedback(savedTarget)
+        Object.assign(savedTarget, { feedback: result.feedback, assessedBy })
+        if (isAnswerLevel(result.level)) savedTarget.level = result.level
+        saved = await applyStudyResult(inputs, savedTarget, signal, changed)
+      } else if (task === 'retime' && savedAnswer?.blob && savedAnswer.original) {
+        savedAnswer.metrics = await timeOriginal(savedAnswer.blob, savedAnswer.original, signal, progress)
+        signal.throwIfAborted()
+        clearFeedback(savedAnswer)
+        saved = await applyStudyResult(inputs, savedAnswer, signal, changed, true)
+      } else if (batch && session) {
+        for (const { snapshot, answer: input, number } of answers) {
+          signal.throwIfAborted()
+          if (!sessions.includes(session)) break
+          if (!input.blob || input.original) continue
+          const update: Progress = (msg, percent) => progress(number + '번 · ' + msg, percent)
+          update('전사 중…')
+          saved = (await transcribeAnswer(snapshot, input, update)) || saved
+        }
+      } else if (savedAnswer) {
+        saved = await transcribeAnswer(source, savedAnswer, progress)
       }
-    } else if (!batch && record) await transcribeRecord(record, signal, progress)
-  } catch (e) {
-    if (!signal.aborted) {
-      outcome = operation + ' 실패'
-      notifyError(operation, e)
+    } catch (e) {
+      if (!signal.aborted) {
+        failed = true
+        notifyError(title, e)
+      }
+    } finally {
+      studyJobs.delete(scope)
+      showStudyJobs()
+      showStudyResult(changed)
+      const outcome = signal.aborted
+        ? saved ? '일부 결과 저장 후 취소됨' : '취소됨'
+        : failed ? '실패' : saved ? '완료' : '기록이 변경되어 저장하지 않음'
+      showInlineJob(job, operation + ' · ' + outcome)
+      if (!failed && (scope !== studyScope(task) || $('.workspace').hidden ||
+          (batch ? page !== 'exam' : page !== 'practice' || panel !== 'review')))
+        notice(title + ' · ' + outcome)
     }
-  } finally {
-    busy = null
-    $('studio-menu').inert = false
-    if (picker) picker.inert = false
-    actions.forEach((button) => { button.disabled = false })
-    if (answer) answer.readOnly = answerReadOnly
-    if (attachment) attachment.disabled = attachmentDisabled
-    const restoreFocus = document.activeElement === cancel || (cancelledWithFocus && document.activeElement === document.body)
-    render()
-    const result = $(selector)
-    if (result) {
-      result.hidden = false
-      result.querySelector('[role="status"]')!.textContent = signal.aborted ? operation + ' 취소됨' : outcome
-    }
-    if (restoreFocus) $(`[data-action="${task}"]`)?.focus({ preventScroll: true })
-  }
+  }).catch((error) => notifyError(title, error))
 }
 let displayedBlob: Blob | null | undefined
 function render() {
@@ -1322,7 +1420,7 @@ document.addEventListener('change', ({ target }) => {
     }
     player.onloadedmetadata = () => {
       release()
-      if (q !== question || previous !== record || page !== 'practice' || pending || recorder || busy) return
+      if (q !== question || previous !== record || page !== 'practice' || pending || recorder) return
       record = {
         id: q.id,
         date: Date.now(),
@@ -1416,7 +1514,20 @@ document.addEventListener('click', (e) => {
 })
 async function handle(action: string, target?: HTMLButtonElement): Promise<void> {
   const [id, n] = action.split('-')
-  if (busy) return
+  if (id === 'canceljob') {
+    const job = [...studyJobs.values()].find((item) => item.id === +n)
+    if (!job) return
+    job.controller.abort()
+    if (job.started) {
+      job.status = '취소 중…'
+      updateJobProgress(job)
+    } else {
+      studyJobs.delete(job.scope)
+      showStudyJobs()
+      showInlineJob(job, '대기 작업 취소됨')
+    }
+    return
+  }
   if (id === 'keylock' && connections.configured()) {
     if (connections.unlocked) {
       connections.lock()
@@ -1439,12 +1550,7 @@ async function handle(action: string, target?: HTMLButtonElement): Promise<void>
   if ((id === 'delete' || id === 'forget') && target) return deleteHistory(target, +n, id === 'forget')
   if (id === 'start') {
     if (!(await prepareAI('exam'))) return
-  } else if (
-    id === 'session' ||
-    id === 'open' ||
-    (page === 'practice' &&
-      (['record', 'redo', 'recordfile', 'import'].includes(id) || (id === 'review' && panel !== 'review')))
-  ) {
+  } else if (page === 'practice' && ['record', 'redo', 'recordfile', 'import'].includes(id)) {
     if (!(await prepareAI('practice'))) return
   }
   if (id === 'criteria')
@@ -1673,7 +1779,7 @@ customElements.define(
   class extends HTMLElement {
     async connectedCallback() {
       this.innerHTML =
-        '<div class="studio-top"><studio-menu></studio-menu><studio-header></studio-header></div><div class="workspace"><main></main></div><dialog></dialog><div id="notice" role="status"></div>'
+        '<div class="studio-top"><studio-menu></studio-menu><studio-header></studio-header><div id="study-jobs" aria-label="백그라운드 작업" hidden></div></div><div class="workspace"><main></main></div><dialog></dialog><div id="notice" role="status"></div>'
       syncKeyLock()
       $('studio-menu').addEventListener('command', (e) => handle((e as CustomEvent<string>).detail))
       $('dialog').onclose = () => {

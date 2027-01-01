@@ -1134,6 +1134,27 @@ transcription-picker details[open] .transcription-picker-arrow {
 .task-progress button {
   padding: 5px 10px;
 }
+.task-progress progress {
+  width: 88px;
+  height: 8px;
+  accent-color: var(--primary);
+}
+#study-jobs {
+  max-height: min(28dvh, 150px);
+  overflow-y: auto;
+  padding: 4px 4%;
+  background: #f7f8fa;
+  border-bottom: 1px solid var(--line);
+}
+.study-job {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  padding-block: 3px;
+  overflow-wrap: anywhere;
+  font-size: 13px;
+}
 .results h3 {
   flex-wrap: wrap;
   margin: 18px 0 8px;

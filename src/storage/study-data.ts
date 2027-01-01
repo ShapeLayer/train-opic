@@ -25,6 +25,75 @@ export interface StudyData {
   answers: Answer[]
   sessions: Session[]
 }
+export interface StudySnapshot {
+  row: Answer | Session
+  fingerprint: string
+}
+export function studySnapshot(row: Answer | Session): StudySnapshot {
+  // IndexedDB returns a new Blob object on each read. Compare its stored metadata with the record.
+  const fingerprint = JSON.stringify('ids' in row ? row : {
+    ...row,
+    blob: row.blob && [row.blob.type, row.blob.size,
+      row.blob instanceof File ? [row.blob.name, row.blob.lastModified] : null],
+  })
+  return { row, fingerprint }
+}
+
+export function commitStudyResult(
+  db: IDBDatabase,
+  sources: StudySnapshot[],
+  result: Answer | Session,
+  current: () => boolean,
+  invalidateAnswer: boolean,
+  signal: AbortSignal,
+): Promise<{ saved: boolean; invalidated: number[] }> {
+  if (signal.aborted) return Promise.resolve({ saved: false, invalidated: [] })
+  return new Promise((resolve, reject) => {
+    const table = (row: Answer | Session) => 'ids' in row ? 'sessions' : 'answers'
+    const tx = db.transaction(['answers', 'sessions'], 'readwrite')
+    const checks = sources.map(({ row }) =>
+      tx.objectStore(table(row)).get(row.date) as IDBRequest<Answer | Session | undefined>,
+    )
+    const affected = invalidateAnswer
+      ? tx.objectStore('sessions').getAll() as IDBRequest<Session[]>
+      : undefined
+    const invalidated: number[] = []
+    let saved = false
+    let waiting = checks.length + (affected ? 1 : 0)
+    const ready = () => {
+      if (--waiting || !current() || !checks.every(({ result: row }, i) =>
+        row && studySnapshot(row).fingerprint === sources[i].fingerprint,
+      )) return
+      tx.objectStore(table(result)).put(result)
+      for (const session of affected?.result ?? []) {
+        if (!session.feedback || !session.dates.includes(result.date)) continue
+        clearFeedback(session)
+        tx.objectStore('sessions').put(session)
+        invalidated.push(session.date)
+      }
+      saved = true
+    }
+    for (const request of checks) request.onsuccess = ready
+    if (affected) affected.onsuccess = ready
+    const abort = () => {
+      try {
+        tx.abort()
+      } catch (error) {
+        if (!(error instanceof DOMException && error.name === 'InvalidStateError')) throw error
+      }
+    }
+    signal.addEventListener('abort', abort, { once: true })
+    tx.oncomplete = () => {
+      signal.removeEventListener('abort', abort)
+      resolve({ saved, invalidated })
+    }
+    tx.onabort = () => {
+      signal.removeEventListener('abort', abort)
+      if (signal.aborted) resolve({ saved: false, invalidated: [] })
+      else reject(tx.error ?? Error('작업 결과를 저장하지 못했습니다.'))
+    }
+  })
+}
 export function feedbackStatus(result: Feedback, label: string) {
   return result.feedback ? label + (isAnswerLevel(result.level) ? '(' + result.level + ')' : '') : ''
 }
