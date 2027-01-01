@@ -256,6 +256,7 @@ function editor(p: Profile, editing: boolean) {
   const unsupported = p.protectedKey && !supportedKey(p.protectedKey)
   if (unsupported) delete p.protectedKey
   if (p.protectedKey && !connections.key(p.id)) return lockedEditor(p)
+  const persistByDefault = !editing && !!crypto.subtle
   return `${button('back', svg('chevron-left') + ' AI 연결', 'subback')}
   <h2 class="provider-title">${brand(p.provider)}${providerTitle(p.provider)} 연결</h2>
   ${unsupported ? '<p role="alert">지원하지 않는 저장 형식입니다. API 키를 다시 입력하고 저장하세요.</p>' : ''}
@@ -269,7 +270,7 @@ function editor(p: Profile, editing: boolean) {
   <label>API 키<input type="password" name="secret" autocomplete="off" placeholder="인증이 필요할 때 입력"></label>
   <small>신뢰하는 주소를 사용하고 URL에 키를 넣지 마세요.</small>
   <div class="key-options">
-    <label class="key-choice"><input type="checkbox" name="persist" ${p.protectedKey || p.plainKey ? 'checked' : ''} ${!crypto.subtle && !p.plainKey ? 'disabled' : ''}>이 브라우저에 API 키 저장</label>
+    <label class="key-choice"><input type="checkbox" name="persist" ${persistByDefault || p.protectedKey || p.plainKey ? 'checked' : ''} ${!crypto.subtle && !p.plainKey ? 'disabled' : ''}>이 브라우저에 API 키 저장</label>
     <label class="key-choice encryption-choice"><input type="checkbox" name="encrypt" ${p.plainKey ? '' : 'checked'}>앱 공통 암호로 암호화 (권장)</label>
     <small class="key-note"></small>
     <div class="plain-warning" hidden>
@@ -520,18 +521,20 @@ export class StudioSettings extends HTMLElement {
     const p = this.draft!
     const form = this.querySelector('form')!
     const f = fields(form)
+    const key = f.secret.value.trim()
     const saved = !!p.protectedKey
     const unchanged =
       saved &&
-      connections.key(p.id) === f.secret.value.trim() &&
+      connections.key(p.id) === key &&
       f.base.value === p.base &&
       f.auth.value === p.auth
-    const plain = f.persist.checked && !f.encrypt.checked
+    const persist = f.persist.checked && (this.editing || !!key)
+    const plain = persist && !f.encrypt.checked
     form.querySelector<HTMLElement>('.encryption-choice')!.hidden = !f.persist.checked
     form.querySelector<HTMLElement>('.plain-warning')!.hidden = !plain
     f.acceptRisk.required = plain
     if (!plain) f.acceptRisk.checked = false
-    const needsPassword = f.persist.checked && f.encrypt.checked && !unchanged && !connections.unlocked
+    const needsPassword = persist && f.encrypt.checked && !unchanged && !connections.unlocked
     form.querySelector<HTMLElement>('.key-passwords')!.hidden = !needsPassword
     f.passphrase.required = needsPassword
     f.repeatPass.required = needsPassword && !connections.configured()
@@ -542,14 +545,16 @@ export class StudioSettings extends HTMLElement {
       : !f.persist.checked
         ? saved || p.plainKey
           ? '연결을 저장하면 브라우저에 저장한 키가 삭제되고 이 탭의 메모리에만 남습니다.'
-          : '기본값은 메모리 보관입니다. 새로고침하면 키가 사라집니다.'
-        : plain
-          ? '새로고침 후에도 암호 입력 없이 키를 사용합니다. 공용 기기에서는 저장하지 마세요.'
-          : !connections.configured()
-            ? '모든 AI 연결에 사용할 암호를 한 번 설정하세요. 암호는 저장하거나 복구할 수 없습니다.'
-            : connections.unlocked
-              ? '앱 공통 암호를 사용합니다. 새로고침하면 모든 암호화 키가 다시 잠깁니다.'
-              : '이미 설정한 앱 공통 암호를 입력하세요.'
+          : 'API 키는 이 탭의 메모리에만 보관됩니다. 새로고침하면 키가 사라집니다.'
+        : !persist
+          ? '저장할 API 키를 입력하세요.'
+          : plain
+            ? '새로고침 후에도 암호 입력 없이 키를 사용합니다. 공용 기기에서는 저장하지 마세요.'
+            : !connections.configured()
+              ? '모든 AI 연결에 사용할 암호를 한 번 설정하세요. 암호는 저장하거나 복구할 수 없습니다.'
+              : connections.unlocked
+                ? '앱 공통 암호를 사용합니다. 새로고침하면 모든 암호화 키가 다시 잠깁니다.'
+                : '이미 설정한 앱 공통 암호를 입력하세요.'
   }
   showLookup() {
     for (const block of this.querySelectorAll<HTMLElement>('.model-block')) {
@@ -1032,12 +1037,13 @@ export class StudioSettings extends HTMLElement {
       }
       if (this.origin && !routesFor(p, this.origin).length)
         throw Error(roles[this.origin] + '을 켜고 모델을 등록하세요.')
-      const plain = f.persist.checked && !f.encrypt.checked
-      if (f.persist.checked && !crypto.subtle) throw Error('저장하려면 HTTPS 또는 localhost에서 열어 주세요.')
+      const persist = f.persist.checked && (this.editing || !!key)
+      const plain = persist && !f.encrypt.checked
+      if (persist && !crypto.subtle) throw Error('저장하려면 HTTPS 또는 localhost에서 열어 주세요.')
       if (plain && !f.acceptRisk.checked) throw Error('평문 저장 위험을 확인하세요.')
-      if (f.persist.checked && !key) throw Error('저장할 API 키를 입력하세요.')
+      if (persist && !key) throw Error('저장할 API 키를 입력하세요.')
       const selectRole = !this.editing && this.origin ? this.origin : undefined
-      const encrypt = f.persist.checked && !plain
+      const encrypt = persist && !plain
       if (!encrypt) delete p.protectedKey
       if (
         encrypt &&
