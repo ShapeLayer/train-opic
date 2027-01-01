@@ -5,6 +5,7 @@ import { downloads, downloadEvents } from '../storage/downloads.ts'
 import { cachedWhisperModels } from '../storage/model-storage.ts'
 import { notifyError } from './notifications.ts'
 import { icon } from './ui.ts'
+import { t } from './locale.ts'
 
 type Selection = NonNullable<typeof connections.state.stt>
 
@@ -30,7 +31,7 @@ class TranscriptionPicker extends HTMLElement {
     let revision = 0
     const update = () => {
       const selected = connections.state.stt
-      label.textContent = '전사 모델 선택'
+      label.textContent = t('전사 모델 선택')
       for (const option of options) {
         const { selection, name, button, badge, status } = option
         const local = selection.local
@@ -47,9 +48,9 @@ class TranscriptionPicker extends HTMLElement {
           badge.dataset.icon = image
           badge.innerHTML = icon(image, 16)
         }
-        if (status.textContent !== text) status.textContent = text
+        if (status.textContent !== t(text)) status.textContent = t(text)
         button.setAttribute('aria-pressed', String(active))
-        if (active) label.textContent = name + ' · ' + text
+        if (active) label.textContent = name + ' · ' + t(text)
       }
     }
     const refresh = async () => {
@@ -94,10 +95,10 @@ class TranscriptionPicker extends HTMLElement {
       list.append(button)
       options.push({ selection, name, button, badge, status })
     }
-    const local = group('브라우저에서 전사')
+    const local = group(t('브라우저에서 전사'))
     for (const [id, name] of Object.entries(localModels))
       add(local, { local: id }, 'Whisper ' + name)
-    const external = group('AI 연결')
+    const external = group(t('AI 연결'))
     for (const profile of connections.state.profiles) {
       const routes = routesFor(profile, 'stt')
       for (const [route, config] of routes) {
@@ -108,9 +109,9 @@ class TranscriptionPicker extends HTMLElement {
       }
     }
     const externalNote = document.createElement('small')
-    externalNote.textContent = external.childElementCount === 1
+    externalNote.textContent = t(external.childElementCount === 1
       ? '등록된 전사 연결이 없습니다.'
-      : 'AI 연결로 전사하면 녹음이 해당 서버로 전송됩니다.'
+      : 'AI 연결로 전사하면 녹음이 해당 서버로 전송됩니다.')
     external.append(externalNote)
     downloadEvents.addEventListener('change', update, { signal })
     downloadEvents.addEventListener('settled', refresh, { signal })

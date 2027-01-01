@@ -10,7 +10,7 @@ test('The static kitchen sink loads application styles in the same order', () =>
   assert.deepEqual(styles('tests/kitchen-sink.html'), [...styles('public/index.html'), './kitchen-sink.css'])
 })
 test('Every literal HTML element and input type in studio templates has a sample', () => {
-  const shared = ['src/ui/menu', 'src/ui/ui', 'src/analysis/timeline', 'src/storage/cache-view', 'src/settings/settings-reset', 'src/storage/study-storage']
+  const shared = ['src/ui/menu', 'src/ui/ui', 'src/ui/answer-player', 'src/analysis/timeline', 'src/storage/cache-view', 'src/settings/settings-reset', 'src/storage/study-storage']
   const templates = (names: string[]) => [...shared, ...names].map((name) => read(name + '.ts')).join('\n')
   const app = templates(['src/app', 'src/settings/settings', 'src/settings/key-prompt', 'src/storage/model-cache'])
   const sink = templates(['tests/kitchen-sink'])

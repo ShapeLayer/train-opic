@@ -14,7 +14,9 @@
   --ss-text: var(--muted);
   --ss-text-strong: var(--accent);
   font:
-    14px/1.5 -apple-system,
+    14px/1.5 'Noto Sans CJK KR',
+    'Noto Sans KR',
+    -apple-system,
     BlinkMacSystemFont,
     'Segoe UI',
     'Apple SD Gothic Neo',
@@ -53,6 +55,9 @@ question-list,
 mock-exam,
 study-history {
   display: block;
+}
+practice-view > article {
+  overflow: clip;
 }
 button,
 select,
@@ -187,7 +192,6 @@ main {
   margin: clamp(24px, 5vh, 66px) auto 50px;
 }
 .pager,
-.recHead,
 h3 {
   justify-content: space-between;
 }
@@ -315,11 +319,9 @@ question-card:before {
   font-size: 13px;
 }
 h1 {
-  font:
-    650 clamp(25px, 2.25vw, 32px)/1.35 -apple-system,
-    BlinkMacSystemFont,
-    Arial,
-    sans-serif;
+  font-size: clamp(25px, 2.25vw, 32px);
+  font-weight: 650;
+  line-height: 1.35;
   letter-spacing: -0.9px;
   margin: 19px 0 26px;
   max-width: 510px;
@@ -359,16 +361,67 @@ voice-recorder {
   padding: 25px 42px 34px;
   border-top: 1px solid #efe8df;
 }
+.answer-area:has(> .answer-player-dock) voice-recorder {
+  padding-bottom: 8px;
+}
+.recHead {
+  flex-wrap: wrap;
+}
 .recHead b {
   font-size: 16px;
 }
-.recHead span,
+.recHead #duration,
 #clock {
   font:
     550 17px ui-monospace,
     monospace;
   letter-spacing: 0.4px;
   color: #555b62;
+}
+#answer-choice {
+  max-width: 100%;
+  min-width: 0;
+}
+.answer-tools {
+  display: flex;
+  align-items: center;
+  margin-inline-start: auto;
+}
+answer-player {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 10px;
+  align-items: center;
+  padding: 6px 8px;
+  border: 1px solid var(--line);
+  border-radius: var(--control-radius);
+  background: #fff;
+}
+voice-recorder > answer-player {
+  margin-top: 10px;
+}
+.answer-player-time {
+  font-variant-numeric: tabular-nums;
+  font-size: 13px;
+  color: var(--muted);
+}
+answer-player input[type='range'] {
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  accent-color: var(--primary);
+}
+.answer-player-dock {
+  padding: 6px clamp(14px, 4vw, 42px) 10px;
+  background: #fff;
+}
+.answer-area[data-review] > .answer-player-dock {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+}
+.workspace:has(.answer-area[data-review] > .answer-player-dock answer-player) {
+  scroll-padding-top: 66px;
 }
 .recording,
 .playback {
@@ -861,6 +914,24 @@ studio-menu {
 studio-menu details {
   position: relative;
 }
+studio-menu .locale-menu {
+  margin-inline-start: auto;
+}
+studio-menu .locale-menu summary {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+studio-menu .locale-menu div {
+  inset-inline-end: 0;
+}
+studio-menu .locale-menu button {
+  justify-content: space-between;
+}
+studio-menu .locale-menu [aria-pressed='true'] {
+  background: var(--hover-accent);
+  color: var(--accent);
+}
 studio-menu summary {
   list-style: none;
   line-height: 24px;
@@ -1239,10 +1310,6 @@ form [data-action='preview'] {
 speech-review {
   display: block;
   margin: 18px 0;
-}
-speech-review > audio {
-  display: block;
-  width: 100%;
 }
 .legend,
 .pace-bars {

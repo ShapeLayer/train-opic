@@ -222,6 +222,15 @@ studio-settings {
 .pref-inner form small {
   font-size: 13px;
 }
+.general-download {
+  margin-top: 20px;
+}
+.general-download small {
+  display: block;
+  margin: 8px 0 0;
+  color: var(--muted);
+  line-height: 1.5;
+}
 .model-tools,
 .form-buttons {
   display: flex;

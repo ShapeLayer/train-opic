@@ -1,3 +1,4 @@
+import { currentLocale, isLocale, localeEvents, setLocale, t } from './ui/locale.ts'
 import { recordingOptions, routeAudio } from './voice/audio-devices.ts'
 import { size } from './storage/cache-view.ts'
 import { showOverlay } from './ui/overlay.ts'
@@ -14,6 +15,7 @@ import { playSpeech, stopSpeech, changeRate, prepareVoice } from './voice/player
 import { entry, coverage, rubric, imBands, isAnswerLevel } from './analysis/assessment.ts'
 import './ui/menu.ts'
 import './ui/transcription-picker.ts'
+import './ui/answer-player.ts'
 import { catalog, topics, types, pageSize } from './questions/catalog.ts'
 import { esc, pad, icon, btn, options, tabs, header, questionCard, wave } from './ui/ui.ts'
 import { playlist, practiceFor } from './analysis/coaching.ts'
@@ -71,7 +73,7 @@ function $(s: string) {
 const time = (s: number) => pad(Math.floor(s / 60)) + ':' + pad(Math.floor(s % 60))
 const read = <T>(k: string, d: T): T => JSON.parse(localStorage.getItem('opic-' + k) || 'null') ?? d
 const write = (k: string, v: unknown) => localStorage.setItem('opic-' + k, JSON.stringify(v))
-const { config, keys } = connections
+const { config } = connections
 const saved = read<number[]>('marks', [])
 let page = 'practice',
   q = bank[read('id', 0)] || bank[0],
@@ -149,11 +151,15 @@ function openDatabase() {
   })
   return database
 }
+function addAnswer(data: Pick<Answer, 'blob' | 'seconds'> = {}) {
+  let date = Date.now()
+  while (records.some((r) => r.date === date)) date++
+  record = { id: q.id, date, text: '', ...data }
+  records.unshift(record)
+  return record
+}
 function save() {
-  if (!record) {
-    record = { id: q.id, date: Date.now(), text: '' }
-    records.unshift(record)
-  }
+  if (!record) return
   db('put', structuredClone(record)).catch(() =>
     notice('저장 공간을 확인하세요. 현재 기록은 새로고침하면 사라집니다.'),
   )
@@ -161,7 +167,7 @@ function save() {
 let toastTimer: number
 function notice(msg: string) {
   const toast = $('#notice')
-  toast.textContent = msg
+  toast.textContent = t(msg)
   clearTimeout(toastTimer)
   toastTimer = setTimeout(() => (toast.textContent = ''), 5000)
 }
@@ -234,7 +240,7 @@ function syncKeyLock() {
   button.hidden = !connections.configured()
   if (button.hidden) return
   const unlocked = connections.unlocked
-  const label = unlocked ? 'AI 연결 잠그기' : 'AI 연결 잠금 해제'
+  const label = t(unlocked ? 'AI 연결 잠그기' : 'AI 연결 잠금 해제')
   button.innerHTML = icon(unlocked ? 'lock-keyhole-open' : 'lock-keyhole')
   button.setAttribute('aria-label', label)
   button.title = label
@@ -248,8 +254,8 @@ const prepareAI: typeof promptForAI = async (stage, role) => {
 }
 function filters() {
   return `<div class="filters">
-  <select aria-label="주제" id="topic">${options(['전체 주제', ...topics], topic)}</select>
-  <select aria-label="유형" id="type">${options(['전체 유형', ...types], type)}</select>
+  <select aria-label="${t('주제')}" id="topic">${options(['전체 주제', ...topics], topic)}</select>
+  <select aria-label="${t('유형')}" id="type">${options(['전체 유형', ...types], type)}</select>
   ${btn('only', 'bookmark', '북마크', onlySaved ? 'on' : '', `aria-pressed="${onlySaved}"`)}
   ${btn('unanswered', '', '미응답', answered ? 'on' : '', `aria-pressed="${!!answered}"`)}
   ${btn('reset', 'refresh-cw', '초기화')}</div>`
@@ -265,7 +271,7 @@ function rows() {
       : `<div class="pagination">
   <small>${start + 1}–${Math.min(start + pageSize, list.length)} / ${list.length}문제</small>
   ${btn('backpage', 'chevron-left', '', '', 'aria-label="이전 페이지" ' + (!listPage ? 'disabled' : ''))}
-  <input aria-label="페이지 번호" type="number" min="1" max="${pages}" id="pageNumber" value="${listPage + 1}"> / ${pages}
+  <input aria-label="${t('페이지 번호')}" type="number" min="1" max="${pages}" id="pageNumber" value="${listPage + 1}"> / ${pages}
   ${btn('forwardpage', 'chevron-right', '', '', 'aria-label="다음 페이지" ' + (listPage >= pages - 1 ? 'disabled' : ''))}</div>`
   return (
     navigation +
@@ -273,9 +279,9 @@ function rows() {
       .slice(start, start + pageSize)
       .map(
         (b) =>
-          `<div class="row">${btn('q-' + b.id, '', `<b>Q${pad(b.id + 1)}</b><small>${b.topic} · ${b.type}</small><span>${b.en}</span>`)}${mark(b)}</div>`,
+          `<div class="row">${btn('q-' + b.id, '', `<b>Q${pad(b.id + 1)}</b><small>${esc(t(b.topic))} · ${esc(t(b.type))}</small><span>${b.en}</span>`)}${mark(b)}</div>`,
       )
-      .join('') || '<p class="empty">조건에 맞는 문제가 없습니다. 필터를 초기화해 보세요.</p>')
+      .join('') || `<p class="empty">${t('조건에 맞는 문제가 없습니다. 필터를 초기화해 보세요.')}</p>`)
   )
 }
 function mark(b: Question) {
@@ -284,27 +290,48 @@ function mark(b: Question) {
     'bookmark',
     '',
     saved.includes(b.id) ? 'marked' : '',
-    `aria-label="북마크" title="북마크" aria-pressed="${saved.includes(b.id)}"`,
+    `aria-label="${t('북마크')}" title="${t('북마크')}" aria-pressed="${saved.includes(b.id)}"`,
   )
 }
 register(
   'question-list',
-  () => `<section><h2>문제은행 <small>${matches().length}문제</small></h2>
-<div class="tools"><input type="search" id="search" placeholder="번호, 주제, 한글·영어 검색" aria-label="문제 검색" value="${esc(search)}">${filters()}</div>
+  () => `<section><h2>${t('문제은행')} <small>${matches().length}문제</small></h2>
+<div class="tools"><input type="search" id="search" placeholder="${t('번호, 주제, 한글·영어 검색')}" aria-label="${t('문제 검색')}" value="${esc(search)}">${filters()}</div>
 <div id="rows">${rows()}</div></section>`,
 )
 register('question-card', () => questionCard(q, translation, speed))
+function answerOptions() {
+  const answers = records.filter((r) => r.id === q.id).sort((a, b) => b.date - a.date)
+  return answers.map((answer, index) => {
+    const date = new Date(answer.date).toLocaleString(currentLocale())
+    return `<option value="${answer.date}" ${answer === record ? 'selected' : ''}>${t('답변')} ${answers.length - index} · ${esc(date)} · ${t(answer.blob ? '녹음' : '텍스트')}</option>`
+  }).join('') + `<option value="" ${record ? '' : 'selected'}>${t('새 답변')}</option>`
+}
+function recordingURL(blob: Blob) {
+  return objectURL ??= URL.createObjectURL(blob)
+}
+function answerPlayer() {
+  return record?.blob
+    ? `<answer-player src="${recordingURL(record.blob)}" data-seconds="${record.seconds ?? 0}"></answer-player>`
+    : ''
+}
 register('voice-recorder', () => {
   const audio = record?.blob
-  if (audio && !objectURL) objectURL = URL.createObjectURL(audio)
-  return `<div class="recHead"><b>${icon('mic')} 내 답변</b><span id="duration">${time(record?.seconds || 0)}</span></div>
-  <div class="recording" ${audio ? 'hidden' : ''}>${wave()}${btn('record', 'mic', '녹음 시작', 'primary')}${wave()}</div>
-  ${
+  const practice = page === 'practice'
+  const savedAnswers = practice && records.some((r) => r.id === q.id)
+  return `<div class="recHead">
+    <b>${icon('mic')} ${t('내 답변')}</b>
+    ${practice ? `<select id="answer-choice" aria-label="${t('내 답변 선택')}" ${savedAnswers ? '' : 'hidden'}>${answerOptions()}</select>` : ''}
+    <span id="duration" hidden></span>
+    ${
     audio
-      ? `<div class="playback"><audio controls aria-label="내 답변 녹음" src="${objectURL}"></audio>
-  <a href="${objectURL}" download="${audio instanceof File && audio.name ? esc(audio.name) : 'opic-' + record!.date + '.' + (audio.type.includes('mp4') ? 'mp4' : audio.type.includes('ogg') ? 'ogg' : 'webm')}" aria-label="녹음 다운로드">${icon('download')}</a>${btn('redo', 'refresh-cw', '다시 녹음')}</div>`
+      ? `<div class="answer-tools">
+  <a href="${recordingURL(audio)}" download="${audio instanceof File && audio.name ? esc(audio.name) : 'opic-' + record!.date + '.' + (audio.type.includes('mp4') ? 'mp4' : audio.type.includes('ogg') ? 'ogg' : 'webm')}" aria-label="${t('녹음 다운로드')}" title="${t('녹음 다운로드')}">${icon('download')}</a>${btn('redo', 'refresh-cw', '다시 녹음')}</div>`
       : ''
-  }`
+    }
+  </div>
+  <div class="recording" ${audio ? 'hidden' : ''}>${wave()}${btn('record', 'mic', '녹음 시작', 'primary')}${wave()}</div>
+  ${practice ? '' : answerPlayer()}`
 })
 function transcriptReview(r: ResponseRecord) {
   const t = r?.metrics?.timeline
@@ -318,6 +345,9 @@ function transcriptReview(r: ResponseRecord) {
 window.addEventListener('audio-output-error', () =>
   notice('선택한 출력 장치를 사용할 수 없습니다. 설정 → 오디오 장치에서 확인하세요.'),
 )
+document.addEventListener('answer-playback-error', () =>
+  notice('녹음을 재생할 수 없습니다. 파일을 확인하세요.'),
+)
 function mountReview() {
   const review = $('speech-review'),
     audio = $('audio'),
@@ -325,7 +355,7 @@ function mountReview() {
   if (audio) void routeAudio(audio)
   if (!(review instanceof SpeechReview) || !audio || !t) return
   review.attach(t, audio, notice)
-  const feedback = $('.detail .feedback')
+  const feedback = $('.grading-detail .feedback')
   if (!feedback || record?.text !== record?.original || !t.timed) return
   const content = feedback.textContent ?? ''
   let cursor = 0
@@ -345,11 +375,11 @@ function mountReview() {
   feedback.replaceChildren(fragment)
 }
 function answerSource(answer = record) {
-  return !answer?.original
+  return t(!answer?.original
     ? '직접 입력 또는 이전 기록'
     : answer.original === answer.text
       ? 'STT 원본'
-      : '수정본'
+      : '수정본')
 }
 function feedback(r?: Feedback | null) {
   return r?.feedback ? esc([r.assessedBy, r.feedback].filter(Boolean).join('\n\n')) : ''
@@ -420,21 +450,21 @@ function gradingModelSelect() {
   const selected = models.findIndex(({ selection }) =>
     active?.id === selection.id && (active.route ?? 'ai') === selection.route && active.model === selection.model,
   )
-  const title = models[selected]?.label ?? (models.length ? '모델 선택' : '등록된 모델 없음')
+  const title = models[selected]?.label ?? t(models.length ? '모델 선택' : '등록된 모델 없음')
   return `<button type="button" class="outline" id="gradingTrigger" popovertarget="gradingPicker"
-    aria-label="채점 모델 선택 · ${esc(title)}" ${models.length ? '' : 'disabled'}>
+    aria-label="${t('채점 모델 선택')} · ${esc(title)}" ${models.length ? '' : 'disabled'}>
     <span>${esc(title)}</span>${icon('chevron-down', 16)}
   </button>
   <div id="gradingPicker" popover>
-    <input type="search" placeholder="연결 이름, 모델 이름 또는 ID 검색" aria-label="채점 모델 검색"
+    <input type="search" placeholder="${t('연결 이름, 모델 이름 또는 ID 검색')}" aria-label="${t('채점 모델 검색')}"
       aria-controls="gradingModel" autocomplete="off" autofocus>
-    <select id="gradingModel" size="7" aria-label="채점 모델 선택">
-      <option value="" ${selected === -1 ? 'selected' : ''}>모델 선택</option>
+    <select id="gradingModel" size="7" aria-label="${t('채점 모델 선택')}">
+      <option value="" ${selected === -1 ? 'selected' : ''}>${t('모델 선택')}</option>
       ${models.map(({ label, selection }, i) =>
         `<option value="${i}" data-model="${esc(selection.model)}" ${i === selected ? 'selected' : ''}>${esc(label)}</option>`,
       ).join('')}
     </select>
-    <p role="status" hidden>검색 결과가 없습니다.</p>
+    <p role="status" hidden>${t('검색 결과가 없습니다.')}</p>
   </div>`
 }
 function filterGradingModels(picker: HTMLElement) {
@@ -483,21 +513,21 @@ function gradingControls(task: 'grade' | 'batchgrade', modelOptions: string, dis
 function details() {
   if (panel === 'example') {
     const { cue, alternative } = practiceFor(q)
-    return `<h3>예시 답변 ${btn('sample', 'volume-2', '예시 듣기', 'sound')}</h3><p lang="en">${q.sample}</p>
-    <details><summary>다르게 말해 보기 · 오픽노잼 강의 참고</summary>
+    return `<h3>${t('예시 답변')} ${btn('sample', 'volume-2', '예시 듣기', 'sound')}</h3><p lang="en">${q.sample}</p>
+    <details><summary>${t('다르게 말해 보기 · 오픽노잼 강의 참고')}</summary>
     <p>${esc(cue)}</p>
     ${alternative ? `<p lang="en">${esc(alternative)}</p>` : ''}
-    <p>강사의 제안을 응용한 연습입니다. 이 방식은 채점 조건이 아닙니다.</p></details>`
+    <p>${t('강사의 제안을 응용한 연습입니다. 이 방식은 채점 조건이 아닙니다.')}</p></details>`
   }
   if (panel === 'tip')
-    return `<h3>답변 해설</h3><p>${q.tip}</p><h3>핵심 표현</h3><p>${q.phrase.replace('|', '　·　')}</p>`
+    return `<h3>${t('답변 해설')}</h3><p>${q.tip}</p><h3>${t('핵심 표현')}</h3><p>${q.phrase.replace('|', '　·　')}</p>`
   if (panel === 'review')
     return `
   ${sessions
     .filter((s) => record && s.dates.includes(record.date))
     .map((s) => btn('session-' + s.date, 'chevron-left', '실전 결과로 돌아가기', 'outline'))
     .join('')}
-  <h3>답변 전사 ${btn('settings', 'settings', '설정')}</h3>
+  <h3>${t('답변 전사')} ${btn('settings', 'settings', '설정')}</h3>
   <transcription-picker></transcription-picker>
   <div class="tools">${btn('transcribe', 'file-text', '녹음 전사', 'outline', record?.blob ? '' : 'disabled')}
   ${taskProgress('transcribe')}
@@ -505,29 +535,35 @@ function details() {
   ${transcriptReview(record)}
   ${record?.original ? `<details class="original"><summary>전사 원본 확인 · ${esc(record.sttModel)}</summary><p lang="en">${esc(record.original)}</p>${btn('restore', 'refresh-cw', '원본으로 되돌리기', 'outline')}</details>` : ''}
   <strong id="answerSource">${answerSource()}</strong>
-  <textarea id="answer" rows="5" aria-label="영어 답변" placeholder="녹음 후 전사하거나 영어 답변을 직접 입력하세요.">${esc(record?.text)}</textarea>
-  <p>${config.ai.format === 'none' ? 'AI 채점에서 사용할 연결을 선택하세요.' : `질문과 답변, 원본이면 발화 지표도 ${esc(config.ai.name)}에 보냅니다. 단일 답변은 연습용 참고 수준만 표시합니다.`}</p>
-  ${q.topic === '자기소개' ? '<p>자기소개는 준비 문항으로 등급 판정에서 제외합니다.</p>' : ''}
+  <textarea id="answer" rows="5" aria-label="${t('영어 답변')}" placeholder="${t('녹음 후 전사하거나 영어 답변을 직접 입력하세요.')}">${esc(record?.text)}</textarea>`
+  return ''
+}
+function answerGrading() {
+  if (panel !== 'review') return ''
+  return `
+  <p>${config.ai.format === 'none'
+    ? t('AI 채점에서 사용할 연결을 선택하세요.')
+    : t('질문과 답변, 원본이면 발화 지표도 {provider}에 보냅니다. 단일 답변은 연습용 참고 수준만 표시합니다.', { provider: esc(config.ai.name) })}</p>
+  ${q.topic === '자기소개' ? `<p>${t('자기소개는 준비 문항으로 등급 판정에서 제외합니다.')}</p>` : ''}
   ${gradingControls(
     'grade',
     record?.blob && record.original
-      ? audioOption(`음성 첨부 · ${esc(config.ai.name)}에 녹음을 전송해 발음과 쉼 분석 (원본만)`, record.text === record.original)
+      ? audioOption(t('음성 첨부 · {provider}에 녹음을 전송해 발음과 쉼 분석 (원본만)', { provider: esc(config.ai.name) }), record.text === record.original)
       : '',
   )}
   <div class="feedback">${feedback(record)}</div>`
-  return ''
 }
 function searchLabel() {
   return (
     [
       search,
-      topic === '전체 주제' ? '' : topic,
-      type === '전체 유형' ? '' : type,
-      onlySaved ? '북마크' : '',
-      answered ? '미응답' : '',
+      topic === '전체 주제' ? '' : t(topic),
+      type === '전체 유형' ? '' : t(type),
+      onlySaved ? t('북마크') : '',
+      answered ? t('미응답') : '',
     ]
       .filter(Boolean)
-      .join(' · ') || '번호, 주제, 질문 검색'
+      .join(' · ') || t('번호, 주제, 질문 검색')
   )
 }
 function syncPracticeList() {
@@ -545,7 +581,10 @@ register('practice-view', () => {
   const list = matches(),
     pos = list.indexOf(q)
   return `<div class="toolbar"><div>${btn('random', 'shuffle', '랜덤 문제', '', list.length < 2 ? 'disabled' : '')}<em></em>${mark(q)}</div></div>
-  <article><question-card class="${q.topic === '집' ? 'home' : 'other'}"></question-card><voice-recorder></voice-recorder>
+  <article><question-card class="${q.topic === '집' ? 'home' : 'other'}"></question-card>
+  <div class="answer-area" ${panel === 'review' ? 'data-review' : ''}>
+  <voice-recorder></voice-recorder>
+  ${record?.blob ? `<div class="answer-player-dock">${answerPlayer()}</div>` : ''}
   <div class="actions">${[
     ['example', 'book-open', '예시 답변'],
     ['tip', 'lightbulb', '해설'],
@@ -553,9 +592,10 @@ register('practice-view', () => {
   ]
     .map(([id, i, t]) => btn(id, i, t, panel === id ? 'on' : '', `aria-expanded="${panel === id}"`))
     .join('')}</div>
-  <div class="detail" ${panel ? '' : 'hidden'}>${details()}</div></article>
+  <div class="detail" ${panel ? '' : 'hidden'}>${details()}</div></div>
+  <div class="detail grading-detail" ${panel === 'review' ? '' : 'hidden'}>${answerGrading()}</div></article>
   <div class="pager">${btn('prev', 'chevron-left', '이전 문제', 'outline', pos <= 0 ? 'disabled' : '')}
-  <div><b>${pad(pos + 1)}</b> / ${pad(list.length)}</div>${btn('next', '', '다음 문제' + icon('chevron-right'), 'outline', pos === list.length - 1 ? 'disabled' : '')}</div>`
+  <div><b>${pad(pos + 1)}</b> / ${pad(list.length)}</div>${btn('next', '', t('다음 문제') + icon('chevron-right'), 'outline', pos === list.length - 1 ? 'disabled' : '')}</div>`
 })
 function historyDelete(action: 'delete' | 'forget', date: number, label: string) {
   const name = esc(label)
@@ -566,8 +606,8 @@ function historyDelete(action: 'delete' | 'forget', date: number, label: string)
 }
 register(
   'study-history',
-  () => `<section><h2>학습 기록 <small>${records.length}개</small></h2>
-  ${sessions.length ? `<h3>실전 모드</h3>${sessions.map((s) => `<div class="row">${btn('session-' + s.date, 'headphones', `<small>${new Date(s.date).toLocaleString('ko-KR')}</small><span>${s.ids.length}문제 · ${feedbackStatus(s, '종합 평가 완료') || '결과 보기'}</span>`)}${historyDelete('forget', s.date, '시험 결과 삭제')}</div>`).join('')}<h3>개별 답변</h3>` : ''}
+  () => `<section><h2>${t('학습 기록')} <small>${records.length}개</small></h2>
+  ${sessions.length ? `<h3>${t('실전 모드')}</h3>${sessions.map((s) => `<div class="row">${btn('session-' + s.date, 'headphones', `<small>${new Date(s.date).toLocaleString('ko-KR')}</small><span>${s.ids.length}문제 · ${feedbackStatus(s, '종합 평가 완료') || '결과 보기'}</span>`)}${historyDelete('forget', s.date, '시험 결과 삭제')}</div>`).join('')}<h3>${t('개별 답변')}</h3>` : ''}
 ${
   records
     .map(
@@ -576,20 +616,20 @@ ${
       ) => `<div class="row">${btn('open-' + r.date, r.blob ? 'mic' : 'file-text', `<small>${new Date(r.date).toLocaleString('ko-KR')}</small><span>Q${pad(r.id + 1)} · ${bank[r.id].topic} · ${bank[r.id].type}　${feedbackStatus(r, '채점 완료') || (r.text ? '답변 작성' : time(r.seconds ?? 0))}</span>`)}
 ${historyDelete('delete', r.date, '기록 삭제')}</div>`,
     )
-    .join('') || '<p class="empty">녹음하거나 답변을 작성하면 이 브라우저에 기록이 저장됩니다.</p>'
+    .join('') || `<p class="empty">${t('녹음하거나 답변을 작성하면 이 브라우저에 기록이 저장됩니다.')}</p>`
 }</section>`,
 )
 register('mock-exam', () => {
   if (!exam)
-    return `<section class="mock"><h2>실전 모드</h2>
-  <p>문제은행에서 무작위로 출제합니다. 시험 중에는 질문이 보이지 않으며 두 번까지 들을 수 있습니다.</p>
-  <p>답변을 녹음하고 다음 문제로 넘어가세요. 제한 시간이 끝나면 녹음을 저장합니다.</p>
-  <label>모의시험 구성 <select id="length"><option value="15">15문제 · 40분</option><option value="5">5문제 · 12분</option><option value="3">3문제 · 6분</option></select></label>
+    return `<section class="mock"><h2>${t('실전 모드')}</h2>
+  <p>${t('문제은행에서 무작위로 출제합니다. 시험 중에는 질문이 보이지 않으며 두 번까지 들을 수 있습니다.')}</p>
+  <p>${t('답변을 녹음하고 다음 문제로 넘어가세요. 제한 시간이 끝나면 녹음을 저장합니다.')}</p>
+  <label>${t('모의시험 구성')} <select id="length"><option value="15">${t('15문제 · 40분')}</option><option value="5">${t('5문제 · 12분')}</option><option value="3">${t('3문제 · 6분')}</option></select></label>
   ${btn('start', 'headphones', '시험 시작', 'primary')}</section>`
   if (exam.done) return examResults(exam)
-  return `<section class="mock"><h2 class="exam-heading"><span>실전 모드</span><span>${exam.index + 1} / ${exam.items.length}</span><span id="clock" role="timer" aria-label="남은 시간"></span></h2>
-  ${icon('headphones', 64)}<p>질문을 듣고 영어로 답변하세요.</p>
-  ${btn('listen', 'volume-2', '질문 듣기 (' + exam.plays + '/2)', 'sound', exam.plays >= 2 ? 'disabled' : '')}
+  return `<section class="mock"><h2 class="exam-heading"><span>${t('실전 모드')}</span><span>${exam.index + 1} / ${exam.items.length}</span><span id="clock" role="timer" aria-label="${t('남은 시간')}"></span></h2>
+  ${icon('headphones', 64)}<p>${t('질문을 듣고 영어로 답변하세요.')}</p>
+  ${btn('listen', 'volume-2', t('질문 듣기') + ' (' + exam.plays + '/2)', 'sound', exam.plays >= 2 ? 'disabled' : '')}
   ${btn('reveal', 'file-text', '음성 오류 시 원문 확인')}
   <voice-recorder></voice-recorder>
   <div class="pager">${btn('end', '', '시험 종료')}${btn('advance', 'arrow-right', exam.index === exam.items.length - 1 ? '제출하기' : '다음 문제', 'primary')}</div></section>`
@@ -614,25 +654,31 @@ function examResults(exam: Exam) {
     (r, i) => r?.blob && !r.original && exam.items[i].topic !== '자기소개',
   ).length
   const recordings = examRecordings(exam).length
-  return `<section class="results"><h2>실전 모드 결과</h2>
-  <h3>전체 답변 종합 평가 ${btn('settings', 'settings', '설정')}</h3>
-  <p>녹음 ${exam.answers.filter((r) => r?.blob).length}/${exam.items.length} · 평가용 원본 ${status.answered}/${rows.length} · ${status.types}개 과제 유형</p>
-  <p>자기소개는 제외합니다. 일괄 전사는 ${esc(config.stt.name)}${config.stt.format === 'local' ? '에서 기기 안에서 처리합니다.' : '에 미전사 녹음을 전송합니다.'} ${config.ai.format === 'none' ? '종합 채점에 사용할 AI 연결을 선택하세요.' : `종합 채점은 ${esc(config.ai.name)}에 질문과 전사 원본, 발화 지표를 보냅니다.`}</p>
-  ${status.limited ? '<p>평가용 답변이 3개 미만이거나 유형이 2개 미만이면 등급을 보류하고 피드백만 제공합니다.</p>' : ''}
-  <div class="tools">${btn('batchstt', 'file-text', '일괄 전사 (' + remaining + ')', 'outline', remaining ? '' : 'disabled')}
+  return `<section class="results"><h2>${t('실전 모드 결과')}</h2>
+  <h3>${t('전체 답변 종합 평가')} ${btn('settings', 'settings', '설정')}</h3>
+  <p>${t('녹음')} ${exam.answers.filter((r) => r?.blob).length}/${exam.items.length} · ${t('평가용 원본')} ${status.answered}/${rows.length} · ${t('{count}개 과제 유형', { count: status.types })}</p>
+  <p>${t('자기소개는 제외합니다.')} ${t(config.stt.format === 'local'
+    ? '일괄 전사는 {provider}에서 기기 안에서 처리합니다.'
+    : '일괄 전사는 {provider}에 미전사 녹음을 전송합니다.', { provider: esc(config.stt.name) })}
+  ${config.ai.format === 'none' ? t('종합 채점에 사용할 AI 연결을 선택하세요.')
+    : t('종합 채점은 {provider}에 질문과 전사 원본, 발화 지표를 보냅니다.', { provider: esc(config.ai.name) })}</p>
+  ${status.limited ? `<p>${t('평가용 답변이 3개 미만이거나 유형이 2개 미만이면 등급을 보류하고 피드백만 제공합니다.')}</p>` : ''}
+  <div class="tools">${btn('batchstt', 'file-text', t('일괄 전사') + ' (' + remaining + ')', 'outline', remaining ? '' : 'disabled')}
   ${taskProgress('batchstt')}</div>
   ${gradingControls(
     'batchgrade',
-    recordings ? audioOption(`음성 첨부 · ${esc(config.ai.name)}에 문항 녹음 ${recordings}개를 전송해 발음과 쉼 분석`) : '',
+    recordings ? audioOption(t('음성 첨부 · {provider}에 문항 녹음 {count}개를 전송해 발음과 쉼 분석', {
+      provider: esc(config.ai.name), count: recordings,
+    })) : '',
     !status.answered || remaining > 0,
   )}
   <div class="feedback">${feedback(exam.session)}</div>
-  <h3>문항별 검토</h3>
+  <h3>${t('문항별 검토')}</h3>
   ${exam.items
     .map((b, i) => {
       const r = exam.answers[i]
       const state = b.topic === '자기소개' ? '준비 문항' : r?.original ? '전사 완료' : r ? '미전사' : '미응답'
-      return `<div class="row">${btn(r ? 'open-' + r.date : 'q-' + b.id, r ? 'circle-check' : 'mic-off', `<small>${i + 1}번 · ${state}</small><span>${b.en}</span>`)}</div>`
+      return `<div class="row">${btn(r ? 'open-' + r.date : 'q-' + b.id, r ? 'circle-check' : 'mic-off', `<small>${t('{number}번', { number: i + 1 })} · ${t(state)}</small><span>${b.en}</span>`)}</div>`
     })
     .join('')}${btn('again', 'refresh-cw', '새 시험')}</section>`
 }
@@ -783,29 +829,31 @@ async function startRecording() {
       stream?.getTracks().forEach((t) => t.stop())
       recorder = null
       if (parts.length) {
-        record = {
-          id: q.id,
-          date: Date.now(),
+        addAnswer({
           seconds: Math.round((Date.now() - start) / 1000),
           blob: new Blob(parts, { type: rec.mimeType || parts[0].type }),
-          text: '',
-        }
-        records.unshift(record)
+        })
         save()
       } else notice('녹음 데이터가 없습니다. 다시 시도하세요.')
       render()
     }
     rec.start(1000)
     recorder = rec
-    $('.playback')?.remove()
+    const player = $('.answer-player-dock') ?? $('answer-player')
+    player?.remove()
+    $('.answer-tools')?.remove()
     $('speech-review')?.remove()
+    const choice = document.querySelector<HTMLSelectElement>('#answer-choice')
+    if (choice) choice.disabled = true
     const row = $('.recording')
     row.hidden = false
     row.classList.add('live')
     monitor(stream, rec)
     row.querySelector('button')!.innerHTML = icon('square') + '녹음 정지'
-    $('#duration').textContent = '00:00'
-    interval = setInterval(() => ($('#duration').textContent = time((Date.now() - start) / 1000)), 250)
+    const duration = $('#duration')
+    duration.hidden = false
+    duration.textContent = '00:00'
+    interval = setInterval(() => (duration.textContent = time((Date.now() - start) / 1000)), 250)
   } catch (e) {
     stream?.getTracks().forEach((t) => t.stop())
     if (e instanceof DOMException && ['OverconstrainedError', 'NotFoundError'].includes(e.name))
@@ -818,15 +866,15 @@ async function startRecording() {
 function stopRecording() {
   if (recorder?.state === 'recording') recorder.stop()
 }
-function settings(tab: Tab = 'connections', profileId?: string) {
+function settings(tab: Tab = 'general', profileId?: string) {
   stopSpeech()
   $('audio')?.pause()
+  const openSettings = $('studio-settings')
+  if (openSettings) return openSettings.show(tab, profileId)
   const screen = document.createElement('studio-settings')
   const workspace = $('.workspace')
-  const menu = $('studio-menu')
   const position = workspace.scrollTop
   workspace.hidden = true
-  menu.hidden = true
   screen.studyData = async (remove) => {
     if (exam && !exam.done) throw Error('실전 모드를 종료한 뒤 녹음과 학습 기록을 관리하세요.')
     const data = await changeStudyData(await openDatabase(), remove)
@@ -854,7 +902,6 @@ function settings(tab: Tab = 'connections', profileId?: string) {
     screen.remove()
     if (location.hash === '#privacy') history.replaceState(null, '', location.pathname + location.search)
     workspace.hidden = false
-    menu.hidden = false
     syncKeyLock()
     if (page === 'practice' && panel === 'review') {
       replaceDetails($('.detail'))
@@ -877,13 +924,13 @@ function modal(content: string) {
   title.id = 'dialog-title'
   d.setAttribute('aria-labelledby', title.id)
   header.append(title)
-  header.insertAdjacentHTML('beforeend', btn('close', 'x', '', 'close', 'aria-label="닫기"'))
+  header.insertAdjacentHTML('beforeend', btn('close', 'x', '', 'close', `aria-label="${t('닫기')}"`))
   showOverlay(d)
 }
 function studyTransfer(importing: boolean) {
   stopSpeech()
   $('audio')?.pause()
-  modal(`<section class="study-transfer"><h2>학습 기록 ${importing ? '불러오기' : '내보내기'}</h2>
+  modal(`<section class="study-transfer"><h2>${t('학습 기록')} ${importing ? '불러오기' : '내보내기'}</h2>
     ${importing ? '<p>같은 시각의 기록은 기존 내용을 유지하고 빠진 녹음이나 답변만 추가합니다.</p><input type="file" accept=".opic" aria-label="학습 기록 백업 파일">' : '<p>백업 파일에 담을 항목을 선택하세요.</p>'}
     <div class="transfer-options"></div>
     <p role="status"></p>
@@ -1308,7 +1355,7 @@ function updateMenu() {
       ['mark-' + q.id, saved.includes(q.id) ? '북마크 해제' : '북마크 추가', !practice],
       ['reset', '검색과 필터 초기화', !!running],
     ],
-    보기: tabs.map(([id, , label]) => [id, (id === page ? '✓  ' : '') + label]),
+    보기: tabs.map(([id, , label]) => [id, (id === page ? '✓  ' : '') + t(label)]),
     학습: [
       ['picker', '문제 검색…', !practice],
       ['random', '랜덤 문제', !practice || matches().length < 2],
@@ -1326,14 +1373,16 @@ function updateMenu() {
 }
 // Keep the recorder mounted during in-place practice actions.
 function replaceDetails(detail: HTMLElement) {
-  const player = detail.querySelector('speech-review audio')
-  if (player) $('voice-recorder .playback').prepend(player)
   detail.innerHTML = details()
+  const grading = $('.grading-detail')
+  grading.hidden = panel !== 'review'
+  grading.innerHTML = answerGrading()
   mountReview()
 }
 function showPanel(next: string) {
   if ($('[data-action="sample"][data-speaking]')) stopSpeech()
   panel = next
+  $('.answer-area').toggleAttribute('data-review', panel === 'review')
   for (const button of document.querySelectorAll<HTMLButtonElement>('.actions button')) {
     const active = button.dataset.action === panel
     button.classList.toggle('on', active)
@@ -1374,17 +1423,20 @@ document.addEventListener('input', ({ target }) => {
     refreshList()
   }
   if (t.id === 'answer') {
-    if (!record) {
-      record = { id: q.id, date: Date.now(), text: '' }
-      records.unshift(record)
+    const newRecord = !record
+    const edited = record ?? addAnswer()
+    edited.text = t.value
+    if (newRecord) {
+      const choice = document.querySelector<HTMLSelectElement>('#answer-choice')!
+      choice.innerHTML = answerOptions()
+      choice.hidden = false
     }
-    record.text = t.value
     const attachment = $('#includeAudio')
     if (attachment) {
-      attachment.disabled = record.text !== record.original
+      attachment.disabled = edited.text !== edited.original
       if (attachment.disabled) attachment.checked = false
     }
-    clearFeedback(record)
+    clearFeedback(edited)
     $('.feedback').textContent = ''
     $('#answerSource').textContent = answerSource()
     save()
@@ -1407,6 +1459,19 @@ function chooseGradingModel(list: HTMLSelectElement) {
 }
 document.addEventListener('change', ({ target }) => {
   if (target instanceof HTMLSelectElement && target.id === 'gradingModel') return chooseGradingModel(target)
+  if (target instanceof HTMLSelectElement && target.id === 'answer-choice') {
+    if (recorder || pending) {
+      target.value = record ? String(record.date) : ''
+      return
+    }
+    const next = target.value ? records.find((r) => r.id === q.id && r.date === Number(target.value)) : null
+    if (target.value && !next) return
+    record = next
+    if (!next) panel = 'review'
+    render()
+    $('#answer-choice').focus({ preventScroll: true })
+    return
+  }
   const t = target as HTMLInputElement
   if (t.id === 'file' && t.files?.[0]) {
     const file = t.files[0]
@@ -1421,14 +1486,10 @@ document.addEventListener('change', ({ target }) => {
     player.onloadedmetadata = () => {
       release()
       if (q !== question || previous !== record || page !== 'practice' || pending || recorder) return
-      record = {
-        id: q.id,
-        date: Date.now(),
+      addAnswer({
         seconds: Number.isFinite(player.duration) ? Math.round(player.duration) : 0,
         blob: file,
-        text: '',
-      }
-      records.unshift(record)
+      })
       save()
       panel = 'review'
       render()
@@ -1554,7 +1615,7 @@ async function handle(action: string, target?: HTMLButtonElement): Promise<void>
     if (!(await prepareAI('practice'))) return
   }
   if (id === 'criteria')
-    return modal(`<section class="assessment-guide"><h2>평가 기준</h2>
+    return modal(`<section class="assessment-guide"><h2>${t('평가 기준')}</h2>
   <h3>IM 세부 등급</h3>
   <p>국내 OPIc은 IM을 세 단계로 나눕니다. 공개 자료에서 단계별 공식 판정선을 확인할 수 없어 아래 기준으로 추정합니다.</p>
   <dl>${Object.entries(imBands)
@@ -1617,7 +1678,7 @@ async function handle(action: string, target?: HTMLButtonElement): Promise<void>
     if (panel !== 'review') showPanel('review')
     return $('#file').click()
   }
-  if (id === 'download') return $('.playback a')?.click()
+  if (id === 'download') return $('.answer-tools a')?.click()
   if (id === 'find' && page === 'practice') return handle('picker')
   if (id === 'find') {
     if (page !== 'bank') await handle('bank')
@@ -1781,7 +1842,30 @@ customElements.define(
       this.innerHTML =
         '<div class="studio-top"><studio-menu></studio-menu><studio-header></studio-header><div id="study-jobs" aria-label="백그라운드 작업" hidden></div></div><div class="workspace"><main></main></div><dialog></dialog><div id="notice" role="status"></div>'
       syncKeyLock()
-      $('studio-menu').addEventListener('command', (e) => handle((e as CustomEvent<string>).detail))
+      $('studio-menu').addEventListener('command', (e) => {
+        const command = (e as CustomEvent<string>).detail
+        const locale = command.startsWith('locale-') ? command.slice(7) : null
+        if (!isLocale(locale)) {
+          const screen = $('studio-settings')
+          if (screen && !['settings', 'privacy', 'repository', 'issues'].includes(command))
+            screen.dispatchEvent(new Event('leave'))
+          return void handle(command)
+        }
+        setLocale(locale)
+        document.querySelector<HTMLElement>('.locale-menu summary')?.focus({ preventScroll: true })
+      })
+      const applyLocale = () => {
+        document.documentElement.lang = currentLocale()
+        document.title = t('OPIc 영어 말하기 연습')
+        if (recorder || pending) {
+          $('studio-header').connectedCallback()
+          syncKeyLock()
+          updateMenu()
+        } else render()
+      }
+      localeEvents.addEventListener('change', applyLocale)
+      document.documentElement.lang = currentLocale()
+      document.title = t('OPIc 영어 말하기 연습')
       $('dialog').onclose = () => {
         $('dialog').replaceChildren()
         if (previousFilters) {

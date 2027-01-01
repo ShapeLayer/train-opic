@@ -1,3 +1,4 @@
+import { currentLocale, isLocale, languages, localeEvents, setLocale, t as tr } from '../ui/locale.ts'
 import './audio-settings.ts'
 import { notifyError } from '../ui/notifications.ts'
 import { downloads, downloadEvents } from '../storage/downloads.ts'
@@ -31,13 +32,13 @@ import {
 } from '../ai/connections.ts'
 import { prepareVoice, stopSpeech, voiceOptions, voiceStatus } from '../voice/player.ts'
 import { modelRows } from '../storage/model-cache.ts'
-import { settingsBytes } from './settings-reset.ts'
+import { autoDownloadLocalModels, localModelDownloadKey, settingsBytes } from './settings-reset.ts'
 import { icon as svg, esc, choice, privacyNote } from '../ui/ui.ts'
 
 export const connections = store(localStorage)
 const { state } = connections
-const privacyPage = `<div class="privacy-page">
-  <h2>개인정보 처리</h2>
+const privacyPage = () => `<div class="privacy-page">
+  <h2>${tr('개인정보 처리')}</h2>
   <p>이 앱은 Google 태그 관리자를 사용합니다. 페이지 방문 정보와 이용 정보가 Google 애널리틱스로 전송됩니다. 하지만 환경설정(AI 연결의 API 키 등)은 별도로 저장되지 않습니다. (정보를 수집하고 추적할 서버 비용이 없습니다!)</p>
   <h3>이 브라우저에 저장되는 정보</h3>
   <p>AI 연결 설정, 녹음 파일과 학습 기록은 이 기기에 저장됩니다. 설정 → 저장소에서 녹음과 기록을 따로 또는 함께 삭제할 수 있습니다.</p>
@@ -61,6 +62,7 @@ const privacyPage = `<div class="privacy-page">
   <a role="link" aria-disabled="true">소스코드 보기</a>
 </div>`
 const tabs = {
+  general: ['settings', '일반'],
   connections: ['sliders-horizontal', 'AI 연결'],
   password: ['lock-keyhole', '앱 공통 암호'],
   stt: ['mic', roles.stt],
@@ -71,7 +73,7 @@ const tabs = {
   privacy: ['shield', '개인정보 처리'],
 }
 const button = (cmd: string, title: string, cls = '') =>
-  `<button type="button" class="${cls}" data-pref="${esc(cmd)}">${title}</button>`
+  `<button type="button" class="${cls}" data-pref="${esc(cmd)}">${tr(title)}</button>`
 const select = (values: Record<string, string>, current: string) =>
   Object.entries(values)
     .map(
@@ -87,10 +89,10 @@ const brand = (label: string) => {
 const labelFor = (routes: Record<string, { disabled?: boolean } | Config | undefined>) =>
   Object.keys(roles)
     .filter((k) => routes[k] && !('disabled' in routes[k] && routes[k].disabled))
-    .map((k) => roles[k])
+    .map((k) => tr(roles[k]))
     .join(' · ')
-const providerSearch =
-  '<input class="provider-search" type="search" aria-label="제공자 검색" placeholder="제공자 검색"><small role="status" class="search-empty" hidden>일치하는 제공자가 없습니다.</small>'
+const providerSearch = () =>
+  `<input class="provider-search" type="search" aria-label="${tr('제공자 검색')}" placeholder="${tr('제공자 검색')}"><small role="status" class="search-empty" hidden>${tr('일치하는 제공자가 없습니다.')}</small>`
 function keyStatus(p: Profile) {
   if (p.plainKey) return ' · 평문 저장됨'
   if (p.protectedKey && !supportedKey(p.protectedKey)) return ' · 키 재등록 필요'
@@ -100,16 +102,16 @@ function keyStatus(p: Profile) {
 function connectionList(origin: Role | null) {
   if (origin) {
     const available = providers.filter((p) => p.routes[origin])
-    return `${button('back', svg('chevron-left') + ' ' + roles[origin], 'subback')}<h2>AI 연결 추가</h2>
-    <p>${roles[origin]}에 사용할 제공자를 선택하세요. 저장하면 첫 번째 모델이 선택됩니다.</p>
-    ${providerSearch}<h3 class="popular">제공자</h3>${available.map(providerRow).join('')}`
+    return `${button('back', svg('chevron-left') + ' ' + tr(roles[origin]), 'subback')}<h2>${tr('AI 연결 추가')}</h2>
+    <p>${tr('{role}에 사용할 제공자를 선택하세요. 저장하면 첫 번째 모델이 선택됩니다.', { role: tr(roles[origin]) })}</p>
+    ${providerSearch()}<h3 class="popular">${tr('제공자')}</h3>${available.map(providerRow).join('')}`
   }
   const featured = providers.filter((p, i) => i < 7 || p.label === 'OpenRouter' || p.label === 'xAI')
-  return `<h2>AI 연결</h2><p>제공자를 등록한 뒤 음성 전사와 AI 채점에서 각각 연결과 모델을 선택하세요.</p>
-    ${privacyNote}
-    ${state.profiles.length ? `<h3>저장된 연결${connections.unlocked ? button('lock-all', '모든 암호화 키 잠그기', 'outline') : ''}</h3>${state.profiles.map((p) => button('edit:' + p.id, `${brand(p.provider)}<span><strong>${esc(p.name)}</strong><small>${providerTitle(p.provider)} · ${labelFor(p.routes) || '사용 안 함'}${keyStatus(p)}</small></span>편집 ${svg('chevron-right')}`, 'provider')).join('')}` : ''}
-    ${providerSearch}<h3 class="popular">주요 제공자</h3>${featured.map(providerRow).join('')}
-    <details class="more"><summary>${svg('settings')} 다른 제공자 보기 ${svg('chevron-right')}</summary>${providers
+  return `<h2>${tr('AI 연결')}</h2><p>${tr('제공자를 등록한 뒤 음성 전사와 AI 채점에서 각각 연결과 모델을 선택하세요.')}</p>
+    ${privacyNote()}
+    ${state.profiles.length ? `<h3>저장된 연결${connections.unlocked ? button('lock-all', '모든 암호화 키 잠그기', 'outline') : ''}</h3>${state.profiles.map((p) => button('edit:' + p.id, `${brand(p.provider)}<span><strong>${esc(p.name)}</strong><small>${providerTitle(p.provider)} · ${labelFor(p.routes) || '사용 안 함'}${keyStatus(p)}</small></span>${tr('편집')} ${svg('chevron-right')}`, 'provider')).join('')}` : ''}
+    ${providerSearch()}<h3 class="popular">${tr('주요 제공자')}</h3>${featured.map(providerRow).join('')}
+    <details class="more"><summary>${svg('settings')} ${tr('다른 제공자 보기')} ${svg('chevron-right')}</summary>${providers
       .filter((p) => !featured.includes(p))
       .map(providerRow)
       .join('')}</details>`
@@ -117,7 +119,7 @@ function connectionList(origin: Role | null) {
 function providerRow(p: Provider) {
   return button(
     'new:' + providers.indexOf(p),
-    `${brand(p.label)}<span><strong>${providerTitle(p.label)}</strong><small>${esc(p.description)} · ${labelFor(p.routes)}</small></span><em>＋ 연결</em>`,
+    `${brand(p.label)}<span><strong>${providerTitle(p.label)}</strong><small>${esc(p.description)} · ${labelFor(p.routes)}</small></span><em>${tr('＋ 연결')}</em>`,
     'provider',
   )
 }
@@ -153,18 +155,20 @@ function methodList(role: Role) {
       ),
     ),
   )
-  return `<h2>${roles[role]}</h2><p>${role === 'stt' ? '녹음 파일을 글로 옮길 방법을 선택하세요. AI 연결을 사용하면 녹음이 해당 서버로 전송됩니다.' : '연습 답변과 실전 모드 전체를 평가할 모델을 선택하세요. 선택한 서버로 질문과 답변을 보냅니다.'} 선택하면 바로 저장됩니다.</p>
-  <h3>${role === 'stt' ? '브라우저에서 전사' : '채점 방법'}</h3>${local}
-  ${role === 'stt' ? `<p>앱을 열거나 모델을 바꾸면 선택한 Whisper 모델을 준비합니다. 처음에는 수십~수백 MB를 다운로드합니다. 진행 상황은 알림에서 확인하세요.</p>
-  ${button('prepare-whisper', svg('download') + '선택한 모델 준비', 'outline')}` : ''}<h3>AI 연결</h3>
-  ${methods.join('') || '<p>사용할 수 있는 연결이 없습니다.</p>'}
+  return `<h2>${tr(roles[role])}</h2><p>${tr(role === 'stt' ? '녹음 파일을 글로 옮길 방법을 선택하세요. AI 연결을 사용하면 녹음이 해당 서버로 전송됩니다.' : '연습 답변과 실전 모드 전체를 평가할 모델을 선택하세요. 선택한 서버로 질문과 답변을 보냅니다.')} ${tr('선택하면 바로 저장됩니다.')}</p>
+  <h3>${tr(role === 'stt' ? '브라우저에서 전사' : '채점 방법')}</h3>${local}
+  ${role === 'stt' ? `<p>${tr(autoDownloadLocalModels()
+    ? '앱을 열거나 모델을 바꾸면 선택한 Whisper 모델을 준비합니다. 처음에는 수십~수백 MB를 다운로드합니다. 진행 상황은 알림에서 확인하세요.'
+    : '자동 다운로드가 꺼져 있습니다. 선택한 Whisper 모델을 직접 준비하거나 전사할 때 필요한 파일을 다운로드할 수 있습니다.')}</p>
+  ${button('prepare-whisper', svg('download') + '선택한 모델 준비', 'outline')}` : ''}<h3>${tr('AI 연결')}</h3>
+  ${methods.join('') || `<p>${tr('사용할 수 있는 연결이 없습니다.')}</p>`}
   ${button('add', '＋ AI 연결 추가' + svg('chevron-right'), 'add-link')}`
 }
 function voiceList() {
   const voice = localStorage.getItem('opic-voice')
     ? JSON.parse(localStorage.getItem('opic-voice')!)
     : 'instant'
-  return `<h2>음성 읽기</h2><p>질문과 예시 답변을 읽어 줄 음성을 선택하세요. 선택한 음성은 실전 모드에도 적용됩니다.</p>
+  return `<h2>${tr('음성 읽기')}</h2><p>질문과 예시 답변을 읽어 줄 음성을 선택하세요. 선택한 음성은 실전 모드에도 적용됩니다.</p>
   <h3>영어 음성</h3>
   ${['instant', 'system', 'af_heart', 'am_michael'].map((id) => choice(id, voiceOptions[id as keyof typeof voiceOptions], id === 'instant' ? '앱에 포함된 음원으로 바로 재생' : id === 'system' ? '브라우저의 영어 음성 엔진 사용' : 'Kokoro · 최초 1회 약 100MB 다운로드 후 기기에서 합성', voice === id)).join('')}
   <p id="downloadState" role="status"></p>
@@ -192,9 +196,9 @@ function modelOptions(m: Model, format: string) {
 function modelRow(role: string, m: Model, format: string) {
   return `<div class="model-row">
     <button type="button" class="model-grip" aria-label="모델 순서 변경" title="드래그하거나 위·아래 화살표 키를 눌러 순서 변경">${svg('grip-vertical')}</button>
-    <input aria-label="${roles[role.split('-')[0]]} 모델 ID" placeholder="모델 ID" class="model-id" list="models-${esc(role)}" value="${esc(m.id)}">
-    <input aria-label="모델 표시 이름" placeholder="표시 이름 (선택)" class="alias" value="${esc(m.name)}">
-    <button type="button" data-pref="drop" aria-label="모델 삭제">${svg('trash-2')}<span>삭제</span></button>
+    <input aria-label="${roles[role.split('-')[0]]} 모델 ID" placeholder="${tr('모델 ID')}" class="model-id" list="models-${esc(role)}" value="${esc(m.id)}">
+    <input aria-label="${tr('모델 표시 이름')}" placeholder="${tr('표시 이름 (선택)')}" class="alias" value="${esc(m.name)}">
+    <button type="button" data-pref="drop" aria-label="${tr('모델 삭제')}">${svg('trash-2')}<span>${tr('삭제')}</span></button>
     ${role.startsWith('ai') ? modelOptions(m, format) : ''}
   </div>`
 }
@@ -204,18 +208,18 @@ function apiBlock(id: string, r: Profile['routes'][string]) {
   const choices = ai ? formats : speechFormats
   return `<div class="model-block" data-role="${esc(id)}">
   <div class="api-grid">
-  <label>API 프로토콜<select name="${ai ? 'protocol' : 'speechProtocol'}" class="wire-format">${select(choices, r.format)}</select></label>
-  <label>인증 방식<select class="wire-auth">${select({ '': '연결 기본값', ...Object.fromEntries(authTypes.map((a) => [a, a])) }, r.auth || '')}</select></label>
+  <label>${tr('API 프로토콜')}<select name="${ai ? 'protocol' : 'speechProtocol'}" class="wire-format">${select(choices, r.format)}</select></label>
+  <label>${tr('인증 방식')}<select class="wire-auth">${select({ '': '연결 기본값', ...Object.fromEntries(authTypes.map((a) => [a, a])) }, r.auth || '')}</select></label>
   </div>
-  <label>API 경로<input class="wire-path" value="${esc(r.path)}" placeholder="비워 두면 기본 URL로 요청"></label>
+  <label>${tr('API 경로')}<input class="wire-path" value="${esc(r.path)}" placeholder="비워 두면 기본 URL로 요청"></label>
   <div class="model-tools">${button('fetch', svg('refresh-cw') + ' 모델 불러오기', 'outline')}<small class="model-status" ${id === 'ai' ? 'id="modelStatus"' : ''} role="status"></small></div>
   <datalist id="models-${esc(id)}"></datalist>
-  <h3>모델</h3>
+  <h3>${tr('모델')}</h3>
   <div class="models">${r.models.map((m) => modelRow(id, m, r.format)).join('')}</div>
   <div class="model-actions">${button('insert:' + id, '＋ 모델 추가', 'outline')}</div>
   <div class="model-order-status" role="status"></div>
   <fieldset class="fetched-models" hidden>
-    <legend>불러온 모델</legend>
+    <legend>${tr('불러온 모델')}</legend>
     <div class="fetched-model-list"></div>
     <small class="fetched-model-empty" hidden>불러온 모델이 모두 추가되어 있습니다.</small>
     ${button('add-fetched', '선택한 모델 추가', 'outline')}
@@ -246,10 +250,10 @@ function lockedEditor(p: Profile) {
  <h2>API 키 잠금 해제</h2>
  <p>${esc(p.name)} · ${esc(p.base)}</p>
  <form data-locked autocomplete="off">
- <label>앱 공통 암호<input type="password" name="passphrase" required autocomplete="off"></label>
+ <label>${tr('앱 공통 암호')}<input type="password" name="passphrase" required autocomplete="off"></label>
  <small>${hint} 암호를 잊었다면 저장한 키를 삭제하고 다시 등록하세요.</small>
  <p role="alert" class="form-error"></p>
- <div class="form-buttons"><button class="primary" type="submit">잠금 해제</button>${button('forget-key', '저장한 키 삭제', 'danger')}</div>
+ <div class="form-buttons"><button class="primary" type="submit">${tr('잠금 해제')}</button>${button('forget-key', '저장한 키 삭제', 'danger')}</div>
  </form>`
 }
 function editor(p: Profile, editing: boolean) {
@@ -261,18 +265,18 @@ function editor(p: Profile, editing: boolean) {
   <h2 class="provider-title">${brand(p.provider)}${providerTitle(p.provider)} 연결</h2>
   ${unsupported ? '<p role="alert">지원하지 않는 저장 형식입니다. API 키를 다시 입력하고 저장하세요.</p>' : ''}
   <form autocomplete="off">
-  <label>연결 ID<input required pattern="[a-z0-9_\\-]+" name="profileId" placeholder="my-provider" ${editing ? 'readonly' : ''} value="${esc(p.id)}"></label>
+  <label>${tr('연결 ID')}<input required pattern="[a-z0-9_\\-]+" name="profileId" placeholder="my-provider" ${editing ? 'readonly' : ''} value="${esc(p.id)}"></label>
   <small>영문 소문자, 숫자, 하이픈, 밑줄을 사용할 수 있습니다.</small>
-  <label>표시 이름<input required name="display" value="${esc(p.name)}" placeholder="내 AI 서버"></label>
-  <label>기본 URL<input required type="url" name="base" value="${esc(p.base)}" placeholder="https://example.com/v1"></label>
+  <label>${tr('표시 이름')}<input required name="display" value="${esc(p.name)}" placeholder="내 AI 서버"></label>
+  <label>${tr('기본 URL')}<input required type="url" name="base" value="${esc(p.base)}" placeholder="https://example.com/v1"></label>
   ${p.provider === 'Google Vertex AI' ? '<small>PROJECT_ID와 리전을 바꾸고 API 키 칸에 Google Cloud 액세스 토큰을 입력하세요.</small>' : p.provider === 'Amazon Bedrock' ? '<small>사용할 AWS 리전을 지정하고 Bedrock API 키와 모델 또는 추론 프로필 ID를 입력하세요.</small>' : ''}
-  <label>기본 인증 방식<select name="auth">${select(Object.fromEntries(authTypes.map((a) => [a, a])), p.auth)}</select></label>
-  <label>API 키<input type="password" name="secret" autocomplete="off" placeholder="인증이 필요할 때 입력"></label>
+  <label>${tr('기본 인증 방식')}<select name="auth">${select(Object.fromEntries(authTypes.map((a) => [a, a])), p.auth)}</select></label>
+  <label>${tr('API 키')}<input type="password" name="secret" autocomplete="off" placeholder="${tr('인증이 필요할 때 입력')}"></label>
   ${p.provider.startsWith('TimelyAI · ') ? '<small>TimelyAI 연동 키(tgpt_sk_…)를 입력하세요. 모델 ID는 공급사 접두어 없이 입력하세요.</small>' : ''}
   <small>신뢰하는 주소를 사용하고 URL에 키를 넣지 마세요.</small>
   <div class="key-options">
-    <label class="key-choice"><input type="checkbox" name="persist" ${persistByDefault || p.protectedKey || p.plainKey ? 'checked' : ''} ${!crypto.subtle && !p.plainKey ? 'disabled' : ''}>이 브라우저에 API 키 저장</label>
-    <label class="key-choice encryption-choice"><input type="checkbox" name="encrypt" ${p.plainKey ? '' : 'checked'}>앱 공통 암호로 암호화 (권장)</label>
+    <label class="key-choice"><input type="checkbox" name="persist" ${persistByDefault || p.protectedKey || p.plainKey ? 'checked' : ''} ${!crypto.subtle && !p.plainKey ? 'disabled' : ''}>${tr('이 브라우저에 API 키 저장')}</label>
+    <label class="key-choice encryption-choice"><input type="checkbox" name="encrypt" ${p.plainKey ? '' : 'checked'}>${tr('앱 공통 암호로 암호화 (권장)')}</label>
     <small class="key-note"></small>
     <div class="plain-warning" hidden>
       <strong>주의 · API 키가 평문으로 저장됩니다.</strong>
@@ -281,13 +285,13 @@ function editor(p: Profile, editing: boolean) {
     </div>
     <div class="key-passwords" hidden>
       <label>${connections.configured() ? '앱 공통 암호' : '앱 공통 암호 설정'}<input type="password" name="passphrase" autocomplete="off" placeholder="${connections.configured() ? '기존 앱 암호 입력' : `API 키와 다른 ${minAppPasswordLength}자 이상`}"></label>
-      <label>암호 확인<input type="password" name="repeatPass" autocomplete="new-password"></label>
+      <label>${tr('암호 확인')}<input type="password" name="repeatPass" autocomplete="new-password"></label>
     </div>
     ${p.protectedKey ? button('lock-key', '모든 암호화 키 잠그기', 'outline') : ''}
   </div>
   <p class="model-hint">이 서버가 지원하는 프로토콜만 추가하세요. 기본 URL과 API 키는 이 연결의 모든 프로토콜에서 공유합니다.</p><div id="modelEditor">${modelEditor(p)}</div>
   <p class="form-error" role="alert"></p>
-  <div class="form-buttons"><button type="submit" class="primary">연결 저장</button>${button('back', '취소')}${editing ? button('remove', '연결 삭제', 'danger') : ''}</div></form>`
+  <div class="form-buttons"><button type="submit" class="primary">${tr('연결 저장')}</button>${button('back', '취소')}${editing ? button('remove', '연결 삭제', 'danger') : ''}</div></form>`
 }
 function passwordPanel() {
   const heading = '<h2>앱 공통 암호 변경</h2>'
@@ -322,6 +326,21 @@ type Fields = Record<
   HTMLInputElement
 >
 const fields = (form: HTMLFormElement) => form.elements as HTMLFormControlsCollection & Fields
+const downloadLabel = '필요한 로컬 모델 자동 다운로드'
+const downloadHelp = '로컬 모델을 삭제하더라도 사용 설정된 모델은 자동으로 다시 다운로드될 수 있습니다. 기기 용량과 데이터 네트워크의 사용을 제한하고자 한다면 이 설정을 비활성화하세요.'
+
+function generalPanel() {
+  return `<h2>${tr('일반')}</h2>
+  <form>
+    <label><span>${tr('언어')}</span><select name="locale">${select(languages, currentLocale())}</select></label>
+    <div class="general-download">
+      <label class="api-switch"><span id="local-download-label">${tr(downloadLabel)}</span>
+        <input type="checkbox" name="autoDownloadLocalModels" role="switch" aria-describedby="local-download-help" ${autoDownloadLocalModels() ? 'checked' : ''}>
+      </label>
+      <small id="local-download-help">${tr(downloadHelp)}</small>
+    </div>
+  </form>`
+}
 export class StudioSettings extends HTMLElement {
   tab: Tab
   studyData?: StudyManager
@@ -333,7 +352,7 @@ export class StudioSettings extends HTMLElement {
   status: () => void
   constructor() {
     super()
-    this.tab = 'connections'
+    this.tab = 'general'
     this.addEventListener('click', (e) => {
       const target = e.target as Element
       if (target.closest('.privacy-note a') && !e.ctrlKey && !e.metaKey && !e.shiftKey && !e.altKey) {
@@ -437,17 +456,41 @@ export class StudioSettings extends HTMLElement {
     const label = active ? '모델 준비 중…' : ready ? '모델 준비 완료' : '선택한 모델 준비'
     if (button.textContent !== label) button.innerHTML = svg(ready ? 'check' : 'download') + label
   }
+  private updateLocale = () => {
+    const title = this.querySelector('.pref-title button')
+    title?.setAttribute('aria-label', tr('설정 닫고 이전 화면으로 돌아가기'))
+    const titleLabel = title?.querySelector('span')
+    if (titleLabel) titleLabel.textContent = tr('설정')
+    const nav = this.querySelector('.pref-layout nav')
+    nav?.setAttribute('aria-label', tr('설정 항목'))
+    for (const [id, [, label]] of Object.entries(tabs)) {
+      const button = nav?.querySelector(`[data-pref="tab:${id}"]`)
+      button?.setAttribute('aria-label', tr(label))
+      const text = button?.querySelector('span')
+      if (text) text.textContent = tr(label)
+    }
+    const locale = this.querySelector<HTMLSelectElement>('[name=locale]')
+    if (locale) {
+      locale.value = currentLocale()
+      this.querySelector('.pref-inner h2')!.textContent = tr('일반')
+      locale.closest('label')!.querySelector('span')!.textContent = tr('언어')
+      this.querySelector('#local-download-label')!.textContent = tr(downloadLabel)
+      this.querySelector('#local-download-help')!.textContent = tr(downloadHelp)
+    }
+  }
   connectedCallback() {
     downloadEvents.addEventListener('change', this.updatePrepareButton)
     window.addEventListener('voice-status', this.status)
+    localeEvents.addEventListener('change', this.updateLocale)
   }
   disconnectedCallback() {
     this.cancelModelDrag?.()
     downloadEvents.removeEventListener('change', this.updatePrepareButton)
     window.removeEventListener('voice-status', this.status)
+    localeEvents.removeEventListener('change', this.updateLocale)
     this.lookups.forEach((lookup) => lookup.abort())
   }
-  show(tab: Tab = 'connections', profileId?: string): void {
+  show(tab: Tab = 'general', profileId?: string): void {
     this.origin = null
     this.tab = tab
     this.draft = null
@@ -460,27 +503,29 @@ export class StudioSettings extends HTMLElement {
     this.lookups.forEach((lookup) => lookup.abort())
     const body = this.draft
       ? editor(this.draft, this.editing)
+      : this.tab === 'general'
+        ? generalPanel()
       : this.tab === 'connections'
         ? connectionList(this.origin)
         : this.tab === 'voice'
           ? voiceList()
           : this.tab === 'cache'
-            ? '<h2>저장소</h2><study-storage></study-storage>'
+            ? `<h2>${tr('저장소')}</h2><study-storage></study-storage>`
             : this.tab === 'privacy'
-              ? privacyPage
+              ? privacyPage()
               : this.tab === 'audio'
-                ? '<h2>오디오 장치</h2><audio-settings></audio-settings>'
+                ? `<h2>${tr('오디오 장치')}</h2><audio-settings></audio-settings>`
                 : this.tab === 'password'
                   ? passwordPanel()
                   : methodList(this.tab)
     if (!this.querySelector('.pref-layout')) {
       this.innerHTML = `<div class="pref-layout">
         <aside>
-          <div class="pref-title"><button type="button" data-pref="exit" aria-label="설정 닫고 이전 화면으로 돌아가기">${svg('chevron-left')}<span>설정</span></button></div>
-          <nav aria-label="설정 항목">${Object.entries(tabs)
+          <div class="pref-title"><button type="button" data-pref="exit" aria-label="${tr('설정 닫고 이전 화면으로 돌아가기')}">${svg('chevron-left')}<span>${tr('설정')}</span></button></div>
+          <nav aria-label="${tr('설정 항목')}">${Object.entries(tabs)
             .map(
               ([id, [icon, title]]) =>
-                `<button type="button" data-pref="tab:${id}" aria-label="${title}">${svg(icon)}<span>${title}</span></button>`,
+                `<button type="button" data-pref="tab:${id}" aria-label="${tr(title)}">${svg(icon)}<span>${tr(title)}</span></button>`,
             )
             .join('')}</nav>
         </aside>
@@ -566,6 +611,15 @@ export class StudioSettings extends HTMLElement {
     }
   }
   change(t: HTMLInputElement | HTMLSelectElement) {
+    if (t.name === 'locale' && isLocale(t.value)) {
+      setLocale(t.value)
+      return
+    }
+    if (t instanceof HTMLInputElement && t.name === 'autoDownloadLocalModels') {
+      if (t.checked) localStorage.removeItem(localModelDownloadKey)
+      else localStorage.setItem(localModelDownloadKey, 'off')
+      return
+    }
     if (t instanceof HTMLInputElement && t.matches('.model-audio-input')) {
       t.dataset.audioOverride = String(t.checked)
       this.updateModelAudioStatus(t)
@@ -640,7 +694,7 @@ export class StudioSettings extends HTMLElement {
   }
   act(command: string, b?: HTMLButtonElement): void | boolean | Promise<void> {
     const [op, id] = command.split(':')
-    if (op === 'prepare-whisper' && state.stt?.local) return prepareWhisper(state.stt.local)
+    if (op === 'prepare-whisper' && state.stt?.local) return prepareWhisper(state.stt.local, true)
     if (op === 'exit') return this.dispatchEvent(new Event('leave'))
     if (op === 'tab') return this.show(id as Tab)
     if (op === 'preview') return this.dispatchEvent(new CustomEvent('preview', { detail: b }))

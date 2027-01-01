@@ -3,6 +3,7 @@ import '../src/ui/notifications.ts'
 import { showOverlay } from '../src/ui/overlay.ts'
 import { StudyStorage } from '../src/storage/study-storage.ts'
 import '../src/ui/menu.ts'
+import '../src/ui/answer-player.ts'
 import type { StudioMenu } from '../src/ui/menu.ts'
 import { btn, choice, header, icon, privacyNote, questionCard, tabs, wave } from '../src/ui/ui.ts'
 import icons from '../src/ui/icons.ts'
@@ -52,7 +53,9 @@ const samples = [
   `<article><question-card class="home">${questionCard(bank[0], false, 1)}</question-card>
 <voice-recorder><div class="recHead"><b>${icon('mic')} 내 답변</b><small>녹음 상태 미리보기</small></div><div class="recording">${wave()}${btn('record', 'mic', '녹음 시작', 'primary')}${wave()}</div></voice-recorder></article>
 <div class="pager">${btn('prev', 'chevron-left', '이전 문제', 'outline', 'disabled')}<div><b>01</b> / ${bank.length}</div>${btn('next', '', '다음 문제' + icon('chevron-right'), 'outline')}</div>`,
-  `<div class="playback"><audio controls preload="metadata" src="${clip}"></audio><a aria-label="예시 음성 다운로드" download href="${clip}">${icon('download')}</a></div>
+  `<div class="recHead"><b>${icon('mic')} 내 답변</b><select aria-label="내 답변 선택"><option>답변 1 · 녹음</option><option>새 답변</option></select>
+  <div class="answer-tools"><a aria-label="예시 음성 다운로드" download href="${clip}">${icon('download')}</a></div></div>
+<div class="answer-player-dock"><answer-player src="${clip}"></answer-player></div>
 <small>단어를 균등하게 나눈 재생 예시로 실제 발화 시각과 다릅니다. 아래 수치는 표시 상태를 확인하기 위한 샘플입니다.</small>
 <transcription-picker><details><summary><span>Whisper Base · 다운로드 완료</span>${icon('chevron-down', 16)}</summary>
 <div class="transcription-options"><strong>브라우저에서 전사</strong>
@@ -133,7 +136,7 @@ class Kitchen extends HTMLElement {
       ],
     })
     menu.addEventListener('command', () => toast('메뉴 선택 예시'))
-    const audio = get<HTMLAudioElement>('audio')
+    const audio = get<HTMLAudioElement>('answer-player audio')
     const questionAudio = new Audio()
     const review = get<SpeechReview>('speech-review')
     if (review instanceof SpeechReview) {

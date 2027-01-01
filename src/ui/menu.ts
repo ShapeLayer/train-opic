@@ -1,3 +1,6 @@
+import { currentLocale, languages, t } from './locale.ts'
+import { icon } from './ui.ts'
+
 export type MenuGroups = Record<string, [string, string, boolean?][]>
 export interface StudioMenu extends HTMLElement {
   close(): void
@@ -79,14 +82,22 @@ customElements.define(
       this.innerHTML = Object.entries(groups)
         .map(
           ([title, items]) =>
-            `<details name="desktop"><summary>${title}</summary><div>${items
+            `<details name="desktop"><summary>${t(title)}</summary><div>${items
               .map(
                 ([command, label, disabled]) =>
-                  `<button data-command="${command}" ${disabled ? 'disabled' : ''}>${label}</button>`,
+                  `<button data-command="${command}" ${disabled ? 'disabled' : ''}>${t(label)}</button>`,
               )
               .join('')}</div></details>`,
         )
-        .join('')
+        .join('') + `<details class="locale-menu" name="desktop">
+          <summary aria-label="${t('언어')}" title="${t('언어')}">${icon('globe', 17)}<span>${currentLocale().toUpperCase()}</span></summary>
+          <div>${Object.entries(languages).map(([code, name]) => {
+            const selected = currentLocale() === code
+            return `<button type="button" data-command="locale-${code}" aria-pressed="${selected}">
+              <span lang="${code}">${name}</span>${selected ? icon('check', 16) : ''}
+            </button>`
+          }).join('')}</div>
+        </details>`
     }
   },
 )

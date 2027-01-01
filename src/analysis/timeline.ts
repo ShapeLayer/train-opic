@@ -34,8 +34,6 @@ export class SpeechReview extends HTMLElement {
     this.innerHTML = `<div class="legend"><span class="sound-tag">음성 필러로 인식됨</span><span class="phrase-tag">담화 표현으로 인식됨</span><span class="repeated">반복</span><span class="gap-tag">쉼</span></div>
     <div lang="en" class="ribbon" aria-label="단어별 전사 원본"></div>
     <small class="cue"></small><div class="pace"></div>`
-    audio.controls = true
-    this.prepend(audio)
     const ribbon = this.querySelector<HTMLElement>('.ribbon')!
     const cue = this.querySelector<HTMLElement>('.cue')!
     const pace = this.querySelector<HTMLElement>('.pace')!
