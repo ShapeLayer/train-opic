@@ -1,5 +1,6 @@
 import { downloads, downloadEvents, dismissDownload } from '../storage/downloads.ts'
 import { APIError } from '../ai/api-errors.ts'
+import { highlightJson } from './json-code.ts'
 import { esc, icon } from './ui.ts'
 
 type ErrorNotice = { summary: string; explanation: string; error: unknown }
@@ -55,7 +56,7 @@ function errorDetails({ explanation, error }: ErrorNotice) {
       <p>${esc(explanation)}</p>
       ${raw?.trim() ? `<div class="notification-response">
         <h3>응답 원문</h3>${metadata}
-        <pre tabindex="0"><code>${esc(raw)}</code></pre>
+        <pre tabindex="0"><code>${highlightJson(raw)}</code></pre>
         ${api?.truncated ? '<small>응답이 길어 처음 65,536자만 표시합니다.</small>' : ''}
       </div>` : metadata}
     </div>
