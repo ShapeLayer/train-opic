@@ -3,7 +3,7 @@ import { fetchAPI, formatError, readAPIJson, responseError } from './api-errors.
 import type { Entry } from '../analysis/assessment.ts'
 export type Config = ReturnType<typeof preset> & { audioInput?: boolean }
 type Presets = Record<string, string[]>
-export type Progress = (status: string) => void
+export type Progress = (status: string, percent?: number) => void
 import { measure, readWords, type Word } from '../analysis/timing.ts'
 import { instructions, reportWithLevel, coverage } from '../analysis/assessment.ts'
 const timelyOrigin = 'https://hello.timelyai.io'

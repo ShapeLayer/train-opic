@@ -32,13 +32,16 @@ test('Whisper keeps a shared download running after cancellation and reuses it f
   const original = globalThis.Worker
   Object.assign(globalThis, { Worker: FakeWorker })
   t.after(() => Object.assign(globalThis, { Worker: original }))
-  const run = (signal: AbortSignal) => recognizeLocal('tiny', new Float32Array(8), signal, () => {}, () => {})
+  const updates: [string, number | undefined][] = []
+  const run = (signal: AbortSignal) =>
+    recognizeLocal('tiny', new Float32Array(8), signal, (status, percent) => updates.push([status, percent]), () => {})
   const controller = new AbortController()
   prepareWhisper('tiny')
   const first = run(controller.signal)
   await tick()
   assert.deepEqual(requests, [{ size: 'tiny' }])
   respond!({ progress: '다운로드 중', percent: 64 })
+  assert.equal(updates.at(-1)?.[1], 64)
   controller.abort()
   await assert.rejects(first, { name: 'AbortError' })
   assert.equal(terminated, false)
@@ -54,6 +57,10 @@ test('Whisper keeps a shared download running after cancellation and reuses it f
   await tick()
   assert.equal(requests.length, 2)
   assert.ok(requests[1].samples)
+  respond!({ inference: { completed: 1, total: 3 } })
+  assert.deepEqual(updates.at(-1), ['음성 전사 중 · 1/3 구간 완료 (33%)', 33])
+  respond!({ inference: { completed: 3, total: 3 } })
+  assert.deepEqual(updates.at(-1), ['전사 결과와 단어 시간을 정리하고 있습니다…', undefined])
   respond!({ text: ' hello ', words: [] })
   assert.equal(await next, 'hello')
   unloadWhisper('tiny')

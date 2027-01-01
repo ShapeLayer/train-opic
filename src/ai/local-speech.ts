@@ -1,5 +1,6 @@
 import { readWords, type Word } from '../analysis/timing.ts'
 import { downloadEvents, downloads, finishDownload, updateDownload } from '../storage/downloads.ts'
+import type { Progress } from './api.ts'
 
 let worker: Worker | undefined
 let loaded: string | undefined
@@ -71,13 +72,28 @@ export function prepareWhisper(size: string) {
   void prepare(size).catch(() => {}) // Failure is reported in the notification.
 }
 
-function infer(engine: Worker, size: string, samples: Float32Array<ArrayBuffer>, receiveWords: (words: Word[]) => void) {
+function infer(
+  engine: Worker,
+  size: string,
+  samples: Float32Array<ArrayBuffer>,
+  progress: Progress,
+  receiveWords: (words: Word[]) => void,
+) {
   return new Promise<string>((resolve, reject) => {
     engine.onerror = (e) => {
       reset()
       reject(Error(e.message || 'WASM 로드 실패'))
     }
     engine.onmessage = ({ data }) => {
+      if (data.inference) {
+        const { completed, total } = data.inference
+        if (completed >= total) progress('전사 결과와 단어 시간을 정리하고 있습니다…')
+        else {
+          const percent = Math.floor(100 * completed / total)
+          progress(`음성 전사 중 · ${completed}/${total} 구간 완료 (${percent}%)`, percent)
+        }
+        return
+      }
       if (!data.text?.trim()) return reject(Error(data.error || '음성을 인식하지 못했습니다.'))
       receiveWords(readWords(data))
       resolve(data.text.trim())
@@ -90,14 +106,14 @@ export async function recognizeLocal(
   size: string,
   samples: Float32Array<ArrayBuffer>,
   signal: AbortSignal,
-  progress: (status: string) => void,
+  progress: Progress,
   receiveWords: (words: Word[]) => void,
 ) {
   signal.throwIfAborted()
   const report = () => {
     const item = downloads.get(size)
     if (item?.state === 'active')
-      progress(item.title + ' · ' + item.status + (item.percent == null ? '' : ' · ' + item.percent + '%'))
+      progress(item.title + ' · ' + item.status + (item.percent == null ? '' : ' · ' + item.percent + '%'), item.percent)
   }
   const ready = prepare(size)
   report()
@@ -123,7 +139,7 @@ export async function recognizeLocal(
       const stop = () => reset()
       signal.addEventListener('abort', stop, { once: true })
       try {
-        return await Promise.race([aborted, infer(engine, size, samples, receiveWords)])
+        return await Promise.race([aborted, infer(engine, size, samples, progress, receiveWords)])
       } finally {
         signal.removeEventListener('abort', stop)
         engine.onmessage = engine.onerror = null

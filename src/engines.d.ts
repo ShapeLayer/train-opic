@@ -14,7 +14,12 @@ declare module 'https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.7.2/dis
   export interface Recognizer {
     (
       samples: Float32Array,
-      options: { chunk_length_s: number; stride_length_s: number; return_timestamps: 'word' },
+      options: {
+        chunk_length_s: number
+        stride_length_s: number
+        return_timestamps: 'word'
+        streamer?: { put(tokens: bigint[][]): void; end(): void }
+      },
     ): Promise<{ text: string; chunks: { text: string; timestamp: [number, number | null] }[] }>
     dispose(): Promise<void>
   }

@@ -1,5 +1,8 @@
 import type { Recognizer } from 'https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.7.2/dist/transformers.min.js'
 let pipelinePromise: Promise<Recognizer> | null, current: string
+const sampleRate = 16000
+const chunkLength = 30
+const strideLength = 5
 self.onmessage = async ({
   data: { size, samples },
 }: MessageEvent<{ size: string; samples?: Float32Array }>) => {
@@ -40,10 +43,20 @@ self.onmessage = async ({
     }
     const transcribe = await pipelinePromise
     if (!samples) return postMessage({ ready: true })
+    const step = (chunkLength - 2 * strideLength) * sampleRate
+    const total = 1 + Math.ceil(Math.max(0, samples.length - chunkLength * sampleRate) / step)
+    let completed = 0
     const result = await transcribe(samples, {
-      chunk_length_s: 30,
-      stride_length_s: 5,
+      chunk_length_s: chunkLength,
+      stride_length_s: strideLength,
       return_timestamps: 'word',
+      // Transformers.js runs one generation per overlapping audio chunk.
+      streamer: {
+        put() {},
+        end() {
+          postMessage({ inference: { completed: ++completed, total } })
+        },
+      },
     })
     postMessage({
       text: result.text,
