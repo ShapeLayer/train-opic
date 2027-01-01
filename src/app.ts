@@ -419,17 +419,24 @@ register('practice-view', () => {
   <div class="pager">${btn('prev', 'chevron-left', '이전 문제', 'outline', pos <= 0 ? 'disabled' : '')}
   <div><b>${pad(pos + 1)}</b> / ${pad(list.length)}</div>${btn('next', '', '다음 문제' + icon('chevron-right'), 'outline', pos === list.length - 1 ? 'disabled' : '')}</div>`
 })
+function historyDelete(action: 'delete' | 'forget', date: number, label: string) {
+  const name = esc(label)
+  return `<div class="history-delete">
+    ${btn('canceldelete', 'x', '', 'history-delete-cancel', 'type="button" aria-label="삭제 취소" title="삭제 취소" hidden')}
+    ${btn(action + '-' + date, 'trash-2', '', 'history-delete-action', `type="button" data-label="${name}" aria-label="${name}" title="${name}"`)}
+  </div>`
+}
 register(
   'study-history',
   () => `<section><h2>학습 기록 <small>${records.length}개</small></h2>
-  ${sessions.length ? `<h3>실전 모드</h3>${sessions.map((s) => `<div class="row">${btn('session-' + s.date, 'headphones', `<small>${new Date(s.date).toLocaleString('ko-KR')}</small><span>${s.ids.length}문제 · ${s.feedback ? '종합 평가 완료' : '결과 보기'}</span>`)}${btn('forget-' + s.date, 'trash-2', '', '', 'aria-label="시험 결과 삭제"')}</div>`).join('')}<h3>개별 답변</h3>` : ''}
+  ${sessions.length ? `<h3>실전 모드</h3>${sessions.map((s) => `<div class="row">${btn('session-' + s.date, 'headphones', `<small>${new Date(s.date).toLocaleString('ko-KR')}</small><span>${s.ids.length}문제 · ${s.feedback ? '종합 평가 완료' : '결과 보기'}</span>`)}${historyDelete('forget', s.date, '시험 결과 삭제')}</div>`).join('')}<h3>개별 답변</h3>` : ''}
 ${
   records
     .map(
       (
         r,
       ) => `<div class="row">${btn('open-' + r.date, r.blob ? 'mic' : 'file-text', `<small>${new Date(r.date).toLocaleString('ko-KR')}</small><span>Q${pad(r.id + 1)} · ${bank[r.id].topic} · ${bank[r.id].type}　${r.feedback ? '채점 완료' : r.text ? '답변 작성' : time(r.seconds ?? 0)}</span>`)}
-${btn('delete-' + r.date, 'trash-2', '', '', 'aria-label="기록 삭제"')}</div>`,
+${historyDelete('delete', r.date, '기록 삭제')}</div>`,
     )
     .join('') || '<p class="empty">녹음하거나 답변을 작성하면 이 브라우저에 기록이 저장됩니다.</p>'
 }</section>`,
@@ -501,6 +508,62 @@ function invalidate(date: number) {
       session.feedback = ''
       storeSession(session)
     }
+}
+function showHistoryConfirmation(group: Element, confirming: boolean) {
+  const button = group.querySelector<HTMLButtonElement>('.history-delete-action')!
+  const cancel = group.querySelector<HTMLButtonElement>('.history-delete-cancel')!
+  const label = button.dataset.label! + (confirming ? ' 확인' : '')
+  group.toggleAttribute('data-confirming', confirming)
+  cancel.hidden = !confirming
+  button.innerHTML = icon(confirming ? 'check' : 'trash-2')
+  button.title = label
+  button.setAttribute('aria-label', label)
+  return button
+}
+let deletingHistory = false
+async function deleteHistory(button: HTMLButtonElement, date: number, session: boolean) {
+  const group = button.closest('.history-delete')!
+  if (deletingHistory) return
+  if (!group.hasAttribute('data-confirming')) {
+    const previous = $('study-history .history-delete[data-confirming]')
+    if (previous) showHistoryConfirmation(previous, false)
+    showHistoryConfirmation(group, true).focus()
+    return
+  }
+  const row = group.closest('.row')!
+  const view = row.closest('study-history')!
+  const index = [...view.querySelectorAll('.row')].indexOf(row)
+  const open = row.querySelector<HTMLButtonElement>(':scope > button')!
+  const cancel = group.querySelector<HTMLButtonElement>('.history-delete-cancel')!
+  deletingHistory = true
+  button.disabled = cancel.disabled = open.disabled = true
+  try {
+    if (session) {
+      await db('delete', date, 'sessions')
+      sessions = sessions.filter((s) => s.date !== date)
+    } else {
+      await db('delete', date)
+      invalidate(date)
+      records = records.filter((r) => r.date !== date)
+      if (record?.date === date) record = records.find((r) => r.id === q.id)
+      if (answered) refreshAnswered()
+    }
+  } catch {
+    showHistoryConfirmation(group, false)
+    button.disabled = cancel.disabled = open.disabled = false
+    if (button.isConnected) button.focus()
+    notice('학습 기록을 삭제하지 못했습니다. 다시 시도하세요.')
+    return
+  } finally {
+    deletingHistory = false
+  }
+  const restoreFocus = view.isConnected && !$('.workspace').hidden &&
+    (document.activeElement === document.body || row.contains(document.activeElement))
+  render()
+  if (restoreFocus) {
+    const next = document.querySelectorAll<HTMLButtonElement>('study-history .row > button:first-child')
+    ;(next[Math.min(index, next.length - 1)] ?? $('studio-header [data-action="history"]')).focus()
+  }
 }
 async function finish() {
   if (!exam || exam.done) return
@@ -1189,6 +1252,13 @@ document.addEventListener('change', ({ target }) => {
 })
 document.addEventListener('keydown', (e) => {
   if (e.isComposing || e.defaultPrevented || !(e.target instanceof HTMLElement)) return
+  if (e.key === 'Escape' && !deletingHistory) {
+    const group = e.target.closest('.history-delete[data-confirming]')
+    if (group) {
+      showHistoryConfirmation(group, false).focus()
+      return
+    }
+  }
   if (
     e.key === '/' &&
     !e.altKey &&
@@ -1241,6 +1311,11 @@ async function handle(action: string, target?: HTMLButtonElement): Promise<void>
   }
   if (pending) return notice('마이크 권한을 확인하세요.')
   if (recorder) return id === 'record' ? stopRecording() : notice('먼저 녹음을 정지하세요.')
+  if (id === 'canceldelete') {
+    if (target && !deletingHistory) showHistoryConfirmation(target.closest('.history-delete')!, false).focus()
+    return
+  }
+  if ((id === 'delete' || id === 'forget') && target) return deleteHistory(target, +n, id === 'forget')
   if (id === 'start') {
     if (!(await prepareAI('exam'))) return
   } else if (
@@ -1299,12 +1374,6 @@ async function handle(action: string, target?: HTMLButtonElement): Promise<void>
       answers: session.dates.map((date) => records.find((r) => r.date === date)),
     }
     page = 'exam'
-    return render()
-  }
-  if (id === 'forget') {
-    if (!confirm('시험 결과와 종합 평가를 삭제할까요? 개별 녹음은 보관됩니다.')) return
-    await db('delete', +n, 'sessions')
-    sessions = sessions.filter((s) => s.date !== +n)
     return render()
   }
   if (id === 'backup' || id === 'loadhistory') return studyTransfer(id === 'loadhistory')
@@ -1414,13 +1483,6 @@ async function handle(action: string, target?: HTMLButtonElement): Promise<void>
     exam = null
     choose(next, r)
     if (fromExam && !r) record = null
-  }
-  if (id === 'delete') {
-    if (!confirm('녹음과 답변을 영구 삭제할까요?')) return
-    await db('delete', +n)
-    invalidate(+n)
-    records = records.filter((a) => a.date !== +n)
-    if (record?.date === +n) record = records.find((a) => a.id === q.id)
   }
   if (id === 'prev' || id === 'next') choose(list[pos + (id === 'prev' ? -1 : 1)])
   if (id === 'random' && list.length > 1)

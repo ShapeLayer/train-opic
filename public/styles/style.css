@@ -542,7 +542,7 @@ h3 button {
   padding: 5px 0;
   gap: 6px;
 }
-.row button:first-child {
+.row > button:first-child {
   flex: 1;
   text-align: left;
   white-space: normal;
@@ -787,7 +787,7 @@ label {
   .mock {
     padding: 20px 14px;
   }
-  .row button:first-child {
+  .row > button:first-child {
     flex-wrap: wrap;
     gap: 5px 12px;
     padding: 9px;
@@ -1089,6 +1089,25 @@ transcription-picker details[open] .transcription-picker-arrow {
 }
 study-history h3 {
   margin: 18px 0 8px;
+}
+.history-delete {
+  flex: none;
+  display: grid;
+  grid-template-columns: repeat(2, 42px);
+  gap: 4px;
+}
+.history-delete button {
+  height: 42px;
+  padding: 0;
+}
+.history-delete button > svg {
+  pointer-events: none;
+}
+.history-delete-action {
+  grid-column: 2;
+}
+.history-delete[data-confirming] .history-delete-action {
+  color: var(--danger);
 }
 form [data-action='preview'] {
   margin: 10px 0 16px;
