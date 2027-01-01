@@ -6,3 +6,7 @@ dist/
 *.zip
 *.log
 .env*
+
+.rating-data/
+
+!.env.example

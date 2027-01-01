@@ -173,7 +173,7 @@ export async function assess(
   }: { batch?: boolean; audio?: Blob | null; warmup?: boolean } = {},
 ) {
   const limited = warmup || (batch && coverage(items).limited)
-  const system = instructions(batch, !!audio, limited)
+  const system = instructions(batch, !!audio, limited, items[0]?.type)
   const prompt = JSON.stringify({ responses: items })
   let body: Record<string, unknown> = {
     model: c.model,

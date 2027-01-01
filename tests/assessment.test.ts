@@ -133,3 +133,23 @@ test('Show grounded practice examples separately from the original and only for 
   assert.doesNotMatch(result('right by', []), /연습 예시/)
   assert.doesNotMatch(result('right by', output.evidence, true), /연습 예시/)
 })
+
+test('only single routine answers use the routine comparison examples', async t => {
+  const systems: string[] = []
+  t.mock.method(globalThis, 'fetch', async (_: URL, init: RequestInit) => {
+    const { messages } = JSON.parse(String(init.body))
+    systems.push(messages[0].content)
+    return Response.json({ choices: [{ message: { content: JSON.stringify(output) } }] })
+  })
+  const routine = entry({ en: 'What do you usually do?', type: '일상' }, { text }, 1)
+  const run = (rows: typeof items, options = {}) =>
+    assess(preset(graders), '', rows, new AbortController().signal, options)
+  await run([routine])
+  await run([routine, ...items], { batch: true })
+  await run([routine], { warmup: true })
+  await run([items[0]])
+  assert.match(systems[0], /중심 사례의 의미 관계/)
+  assert.doesNotMatch(systems[0], /여러 상위 과제/)
+  assert.match(systems[1], /여러 상위 과제/)
+  for (const other of systems.slice(1)) assert.doesNotMatch(other, /soundproof rooms/)
+})

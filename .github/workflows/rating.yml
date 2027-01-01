@@ -1,0 +1,51 @@
+name: Private rating evaluation
+on:
+  workflow_dispatch:
+    inputs:
+      connection_only:
+        type: boolean
+        description: Test the configured model with a synthetic answer only (overrides grade)
+        default: false
+      grade:
+        type: boolean
+        description: Send prompts with transcripts and signal statistics to the configured API
+        default: false
+permissions:
+  contents: read
+jobs:
+  rating:
+    if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: rating
+    env:
+      RATING_DIR: .rating-data
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+      - uses: actions/checkout@v4
+        if: ${{ !inputs.connection_only }}
+        with:
+          repository: shapelayer/train-opic-rating-test
+          token: ${{ secrets.RATING_DATA_TOKEN }}
+          ref: ${{ vars.RATING_DATA_REF }}
+          path: .rating-data
+          persist-credentials: false
+      - if: ${{ !inputs.connection_only }}
+        run: node tools/rating.ts check
+      - if: inputs.connection_only || inputs.grade
+        env:
+          RATING_PROVIDER: ${{ vars.RATING_PROVIDER }}
+          OPENAI_API_KEY: ${{ vars.RATING_PROVIDER == 'openai' && secrets.OPENAI_API_KEY || '' }}
+          ANTHROPIC_API_KEY: ${{ vars.RATING_PROVIDER == 'anthropic' && secrets.ANTHROPIC_API_KEY || '' }}
+          GOOGLE_API_KEY: ${{ vars.RATING_PROVIDER == 'google' && secrets.GOOGLE_API_KEY || '' }}
+          OPENAI_COMPATIBLE_API_KEY: ${{ (!vars.RATING_PROVIDER || vars.RATING_PROVIDER == 'openai-compatible') && (secrets.OPENAI_COMPATIBLE_API_KEY || secrets.RATING_KEY) || '' }}
+          RATING_URL: ${{ vars.RATING_URL }}
+          RATING_MODEL: ${{ vars.RATING_MODEL }}
+          RATING_MIN_ACCURACY: ${{ vars.RATING_MIN_ACCURACY }}
+          MODE: ${{ inputs.connection_only && 'probe' || 'api' }}
+        run: node tools/rating.ts "$MODE"
