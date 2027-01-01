@@ -398,7 +398,7 @@ export class StudioSettings extends HTMLElement {
             )
             .join('')}</nav>
         </aside>
-        <div class="pref-body"><studio-notifications></studio-notifications><div class="pref-inner"></div></div></div>`
+        <div class="pref-body"><div class="pref-inner"></div></div></div>`
     }
     for (const item of this.querySelectorAll<HTMLButtonElement>('nav [data-pref]')) {
       const active = item.dataset.pref === 'tab:' + this.tab

@@ -2,12 +2,14 @@ studio-settings {
   display: block;
   min-width: 0;
   min-height: 0;
+  overflow: clip;
   background: white;
 }
 .pref-layout {
   height: 100%;
   display: grid;
   grid-template-columns: clamp(210px, 21vw, 290px) minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
   position: relative;
 }
 .pref-layout aside {
@@ -15,6 +17,7 @@ studio-settings {
   border-right: 1px solid var(--line);
   padding: 24px 16px;
   overflow-y: auto;
+  scrollbar-width: none;
 }
 .pref-title button {
   font-size: 20px;
@@ -39,7 +42,10 @@ studio-settings {
   font-weight: 700;
 }
 .pref-body {
+  min-width: 0;
+  min-height: 0;
   overflow: auto;
+  overscroll-behavior-y: contain;
   padding: 48px clamp(32px, 6vw, 104px) 70px;
 }
 .pref-inner {
@@ -273,7 +279,6 @@ studio-settings {
     width: var(--menu-width, var(--rail-width));
     padding: 10px 6px;
     overflow-x: hidden;
-    scrollbar-width: none;
     box-shadow: var(--menu-shadow, none);
     transition: width 160ms ease-out, box-shadow 160ms ease-out;
   }

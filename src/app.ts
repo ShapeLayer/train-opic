@@ -586,8 +586,10 @@ function settings(tab: Tab = 'connections', profileId?: string) {
   $('audio')?.pause()
   const screen = document.createElement('studio-settings')
   const workspace = $('.workspace')
+  const menu = $('studio-menu')
   const position = workspace.scrollTop
   workspace.hidden = true
+  menu.hidden = true
   screen.studyData = async (remove) => {
     if (exam && !exam.done) throw Error('실전 모드를 종료한 뒤 녹음과 학습 기록을 관리하세요.')
     const data = await changeStudyData(await openDatabase(), remove)
@@ -615,6 +617,7 @@ function settings(tab: Tab = 'connections', profileId?: string) {
     screen.remove()
     if (location.hash === '#privacy') history.replaceState(null, '', location.pathname + location.search)
     workspace.hidden = false
+    menu.hidden = false
     if (page === 'practice' && panel === 'review') {
       $('.detail').innerHTML = details()
       mountReview()
@@ -1125,7 +1128,15 @@ document.addEventListener('keydown', (e) => {
 document.addEventListener('click', (e) => {
   const target = (e.target as Element).closest<HTMLButtonElement>('button[data-action]')
   if (!target) return
-  handle(target.dataset.action!, target)
+  const action = target.dataset.action!
+  if (target.closest('studio-header')) {
+    const screen = $('studio-settings')
+    if (screen) {
+      screen.dispatchEvent(new Event('leave'))
+      if (action === 'settings') return
+    }
+  }
+  handle(action, target)
 })
 async function handle(action: string, target?: HTMLButtonElement): Promise<void> {
   const [id, n] = action.split('-')
@@ -1246,6 +1257,7 @@ async function handle(action: string, target?: HTMLButtonElement): Promise<void>
       else reset()
     }
     page = id
+    $('.workspace').scrollTop = 0
     if (id === 'bank' && answered) refreshAnswered()
   }
   if (id === 'import') return $('#file').click()
@@ -1386,7 +1398,7 @@ customElements.define(
   class extends HTMLElement {
     async connectedCallback() {
       this.innerHTML =
-        '<div class="workspace"><studio-menu></studio-menu><studio-header></studio-header><main></main></div><dialog></dialog><div id="notice" role="status"></div>'
+        '<div><studio-menu></studio-menu><studio-header></studio-header></div><div class="workspace"><main></main></div><dialog></dialog><div id="notice" role="status"></div>'
       $('studio-menu').addEventListener('command', (e) => handle((e as CustomEvent<string>).detail))
       $('dialog').oncancel = () => busy?.abort()
       $('dialog').onclose = () => {
