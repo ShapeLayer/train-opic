@@ -54,6 +54,28 @@ test('Two tasks can share one profile, then be reassigned independently. API key
   assert.equal(c.config.ai.format, 'none')
 })
 
+test('TimelyAI and OpenAI Compatible keep independent URLs and keys when switching graders', () => {
+  const db = new Map<string, string>()
+  const connections = store({
+    getItem: (key) => db.get(key) ?? null,
+    setItem: (key, value) => db.set(key, value),
+  })
+  const timely = createProfile(providers.find((p) => p.label === 'TimelyAI · OpenAI')!)
+  timely.id = 'timely'
+  const custom = createProfile(providers.find((p) => p.label === '사용자지정')!)
+  custom.id = 'custom'
+  custom.base = 'https://custom.example/v1'
+  custom.routes.ai.models[0].id = 'custom-model'
+  connections.upsert(timely, 'timely-key')
+  connections.upsert(custom, 'custom-key')
+  for (const profile of [timely, custom, timely]) {
+    connections.state.ai = { id: profile.id, model: profile.routes.ai.models[0].id }
+    connections.save()
+    assert.equal(connections.keys.ai, profile.id + '-key')
+    assert.equal(connections.config.ai.url, profile.base + '/chat/completions')
+  }
+})
+
 test('사용자지정 keeps the local transcription endpoint and saved connection names', () => {
   const custom = providers.filter((p) => p.label === '사용자지정')
   assert.equal(custom.length, 1)

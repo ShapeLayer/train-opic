@@ -66,9 +66,14 @@ test('validate real PCM duration, integrity and uniqueness before contacting a m
   assert.throws(() => loadCases(dir), /해시/)
 })
 
-for (const [provider, keyName, host, header] of [
+for (const [provider, keyName, host, header, path] of [
   ['openai', 'OPENAI_API_KEY', 'api.openai.com', 'authorization'],
   ['openai-compatible', 'OPENAI_COMPATIBLE_API_KEY', 'custom.example', 'authorization'],
+  ['timelyai', 'TIMELYGPT_API_KEY', 'hello.timelyai.io', 'authorization', 'openai/v1/chat/completions'],
+  ['timelyai-responses', 'TIMELYGPT_API_KEY', 'hello.timelyai.io', 'authorization', 'openai/v1/responses'],
+  ['timelyai-solar', 'TIMELYGPT_API_KEY', 'hello.timelyai.io', 'authorization', 'upstage/v1/chat/completions'],
+  ['timelyai-claude', 'TIMELYGPT_API_KEY', 'hello.timelyai.io', 'x-api-key', 'anthropic/v1/messages'],
+  ['timelyai-gemini', 'TIMELYGPT_API_KEY', 'hello.timelyai.io', 'x-goog-api-key', 'google/v1beta/models/test-model:generateContent'],
   ['anthropic', 'ANTHROPIC_API_KEY', 'api.anthropic.com', 'x-api-key'],
   ['google', 'GOOGLE_API_KEY', 'generativelanguage.googleapis.com', 'x-goog-api-key'],
 ]) {
@@ -79,18 +84,23 @@ for (const [provider, keyName, host, header] of [
     })
     t.mock.method(globalThis, 'fetch', async (url: URL, init: RequestInit) => {
       assert.equal(url.hostname, host)
+      if (path) assert.equal(url.pathname, '/api/v2/chat/direct/' + path)
       assert.equal(init.redirect, 'error')
       const headers = new Headers(init.headers)
       assert.equal(headers.get(header), header === 'authorization' ? 'Bearer selected' : 'selected')
       const body = JSON.parse(String(init.body))
       const text = '{"level":"보류","evidence":[]}'
-      if (provider === 'google') {
+      if (client.config.format === 'gemini') {
         assert.match(url.pathname, /models\/test-model:generateContent$/)
         assert.ok(body.systemInstruction && body.contents[0].parts[0].text)
         return Response.json({ candidates: [{ content: { parts: [{ text }] } }] })
       }
       assert.equal(body.model, 'test-model')
-      if (provider === 'anthropic') {
+      if (client.config.format === 'responses') {
+        assert.ok(body.input && body.instructions)
+        return Response.json({ output: [{ content: [{ text }] }] })
+      }
+      if (client.config.format === 'claude') {
         assert.ok(headers.has('anthropic-version') && body.system && body.max_tokens)
         assert.equal(body.messages[0].role, 'user')
         return Response.json({ content: [{ type: 'text', text }] })
@@ -108,6 +118,7 @@ test('isolate offline credentials and reject incomplete provider settings', () =
   assert.equal(client.key, '')
   assert.equal(client.config.model, 'local-model')
   assert.throws(() => connection('api', { RATING_PROVIDER: 'anthropic', OPENAI_API_KEY: 'wrong' }))
+  assert.throws(() => connection('api', { RATING_PROVIDER: 'timelyai', OPENAI_COMPATIBLE_API_KEY: 'wrong' }))
   assert.throws(() => connection('api', { RATING_PROVIDER: 'unknown' }))
   assert.throws(() => connection('api', { RATING_PROVIDER: 'openai-compatible', RATING_MODEL: 'model' }))
   assert.throws(() => connection('local', { RATING_LOCAL_URL: 'https://example.com' }))

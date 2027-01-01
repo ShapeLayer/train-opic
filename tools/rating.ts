@@ -80,6 +80,11 @@ const providers = {
   openai: ['OpenAI Chat Completions', 'OPENAI_API_KEY'],
   anthropic: ['Anthropic Claude', 'ANTHROPIC_API_KEY'],
   google: ['Google Gemini', 'GOOGLE_API_KEY'],
+  timelyai: ['TimelyAI · OpenAI', 'TIMELYGPT_API_KEY'],
+  'timelyai-responses': ['TimelyAI · OpenAI Responses', 'TIMELYGPT_API_KEY'],
+  'timelyai-claude': ['TimelyAI · Claude', 'TIMELYGPT_API_KEY'],
+  'timelyai-solar': ['TimelyAI · Solar', 'TIMELYGPT_API_KEY'],
+  'timelyai-gemini': ['TimelyAI · Gemini', 'TIMELYGPT_API_KEY'],
   'openai-compatible': ['OpenAI 호환 · vLLM / llama.cpp / LiteLLM', 'OPENAI_COMPATIBLE_API_KEY'],
 } as const
 

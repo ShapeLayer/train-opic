@@ -43,6 +43,7 @@ jobs:
           OPENAI_API_KEY: ${{ vars.RATING_PROVIDER == 'openai' && secrets.OPENAI_API_KEY || '' }}
           ANTHROPIC_API_KEY: ${{ vars.RATING_PROVIDER == 'anthropic' && secrets.ANTHROPIC_API_KEY || '' }}
           GOOGLE_API_KEY: ${{ vars.RATING_PROVIDER == 'google' && secrets.GOOGLE_API_KEY || '' }}
+          TIMELYGPT_API_KEY: ${{ (vars.RATING_PROVIDER == 'timelyai' || startsWith(vars.RATING_PROVIDER, 'timelyai-')) && secrets.TIMELYGPT_API_KEY || '' }}
           OPENAI_COMPATIBLE_API_KEY: ${{ (!vars.RATING_PROVIDER || vars.RATING_PROVIDER == 'openai-compatible') && (secrets.OPENAI_COMPATIBLE_API_KEY || secrets.RATING_KEY) || '' }}
           RATING_URL: ${{ vars.RATING_URL }}
           RATING_MODEL: ${{ vars.RATING_MODEL }}

@@ -268,6 +268,7 @@ function editor(p: Profile, editing: boolean) {
   ${p.provider === 'Google Vertex AI' ? '<small>PROJECT_ID와 리전을 바꾸고 API 키 칸에 Google Cloud 액세스 토큰을 입력하세요.</small>' : p.provider === 'Amazon Bedrock' ? '<small>사용할 AWS 리전을 지정하고 Bedrock API 키와 모델 또는 추론 프로필 ID를 입력하세요.</small>' : ''}
   <label>기본 인증 방식<select name="auth">${select(Object.fromEntries(authTypes.map((a) => [a, a])), p.auth)}</select></label>
   <label>API 키<input type="password" name="secret" autocomplete="off" placeholder="인증이 필요할 때 입력"></label>
+  ${p.provider.startsWith('TimelyAI · ') ? '<small>TimelyAI 연동 키(tgpt_sk_…)를 입력하세요. 모델 ID는 공급사 접두어 없이 입력하세요.</small>' : ''}
   <small>신뢰하는 주소를 사용하고 URL에 키를 넣지 마세요.</small>
   <div class="key-options">
     <label class="key-choice"><input type="checkbox" name="persist" ${persistByDefault || p.protectedKey || p.plainKey ? 'checked' : ''} ${!crypto.subtle && !p.plainKey ? 'disabled' : ''}>이 브라우저에 API 키 저장</label>

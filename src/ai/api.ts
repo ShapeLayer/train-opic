@@ -6,6 +6,20 @@ type Presets = Record<string, string[]>
 export type Progress = (status: string) => void
 import { measure, readWords, type Word } from '../analysis/timing.ts'
 import { instructions, reportWithLevel, coverage } from '../analysis/assessment.ts'
+const timelyOrigin = 'https://hello.timelyai.io'
+const timelyDirect = timelyOrigin + '/api/v2/chat/direct'
+export const timelyGraders: Presets = {
+  'TimelyAI · OpenAI': ['chat', timelyDirect + '/openai/v1/chat/completions', 'gpt-4o-mini'],
+  'TimelyAI · OpenAI Responses': ['responses', timelyDirect + '/openai/v1/responses', 'gpt-4.1-mini'],
+  'TimelyAI · Claude': ['claude', timelyDirect + '/anthropic/v1/messages', 'claude-sonnet-5', 'x-api-key'],
+  'TimelyAI · Solar': ['chat', timelyDirect + '/upstage/v1/chat/completions', 'solar-pro4'],
+  'TimelyAI · Gemini': [
+    'gemini',
+    timelyDirect + '/google/v1beta/models/{model}:generateContent',
+    'gemini-3.5-flash',
+    'x-goog-api-key',
+  ],
+}
 // Presets specify the wire format, full URL, suggested model and optional auth override.
 export const graders: Presets = {
   'LM Studio': ['chat', 'http://localhost:1234/v1/chat/completions', 'local-model'],
@@ -13,6 +27,7 @@ export const graders: Presets = {
   'OpenAI 호환 · vLLM / llama.cpp / LiteLLM': ['chat', 'http://localhost:8000/v1/chat/completions', ''],
   'OpenAI Chat Completions': ['chat', 'https://api.openai.com/v1/chat/completions', 'gpt-4o-mini'],
   'OpenAI Responses': ['responses', 'https://api.openai.com/v1/responses', 'gpt-4.1-mini'],
+  ...timelyGraders,
   'Azure OpenAI': [
     'chat',
     'https://RESOURCE.openai.azure.com/openai/v1/chat/completions',
@@ -97,8 +112,6 @@ export function supportsAudioInput({ format, model, audioInput }: Pick<Config, '
     ? /^(?:openai\/)?gpt-(?:audio|4o(?:-mini)?-audio-preview)(?:[-.]|$)/i.test(model)
     : format === 'responses' && /^(?:openai\/)?gpt-6\.3-astra(?:-|$)/i.test(model)
 }
-const timelyOrigin = 'https://hello.timelyai.io'
-
 export function apiURL(format: string, address: string) {
   const url = new URL(address)
   if (format === 'claude' && url.origin === timelyOrigin)

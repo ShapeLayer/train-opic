@@ -25,7 +25,7 @@ type Selection =
   | { id: string; model: string; local?: never; route?: string }
   | null
 export type ConnectionState = { profiles: Profile[]; stt: Selection; ai: Selection }
-import { compatibleServers, graders, transcribers, preset } from './api.ts'
+import { compatibleServers, graders, timelyGraders, transcribers, preset } from './api.ts'
 
 export const authTypes = [
   'Bearer',
@@ -84,9 +84,10 @@ export const providers = [
     customProvider,
     'OpenAI 호환 · vLLM / llama.cpp / LiteLLM',
     '로컬 · OpenAI 호환',
-    '기본 URL로 직접 연결',
+    'OpenAI Compatible 등 기본 URL로 직접 연결',
   ),
   provider('OpenAI Responses', 'OpenAI Responses', null, 'Responses API'),
+  ...Object.keys(timelyGraders).map((name) => provider(name, name, null, timelyGraders[name][2])),
   provider('Mistral', 'Mistral', 'Mistral Voxtral', 'Mistral · Voxtral'),
   ...['Azure OpenAI', 'OpenRouter', 'Together AI', 'Cohere', 'xAI'].map((name) =>
     provider(name, name, null, graders[name][2] || 'Chat API'),
