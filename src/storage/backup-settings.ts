@@ -67,9 +67,17 @@ function portableProfile(p: Profile): Profile {
     profile.plainKey = p.plainKey
   }
   if (p.protectedKey) {
-    const { version, salt, iv, ciphertext } = p.protectedKey
-    requireValid(version === 2 && bytes(salt, 16) && bytes(iv, 12) && bytes(ciphertext))
-    profile.protectedKey = { version, salt, iv, ciphertext }
+    const box = p.protectedKey
+    const { version, salt, iv, ciphertext } = box
+    requireValid(bytes(salt, 16) && bytes(iv, 12) && bytes(ciphertext))
+    if (version === 3) {
+      const { seedIv, wrappedSeed, kemCiphertext } = box
+      requireValid(bytes(seedIv, 12) && bytes(wrappedSeed, 80) && bytes(kemCiphertext, 1088))
+      profile.protectedKey = { version, salt, iv, ciphertext, seedIv, wrappedSeed, kemCiphertext }
+    } else {
+      requireValid(version === 2)
+      profile.protectedKey = { version, salt, iv, ciphertext }
+    }
   }
   return profile
 }

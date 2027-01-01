@@ -11,6 +11,7 @@ declare global {
 }
 import { providerIcons } from './provider-icons.ts'
 import { requestHeaders, type Config } from '../ai/api.ts'
+import { minAppPasswordLength, supportedKey } from '../ai/key-storage.ts'
 import {
   authTypes,
   checkedUrl,
@@ -48,8 +49,8 @@ const privacyPage = `<div class="privacy-page">
     <dt>이 탭에서만 사용 · 기본값</dt>
     <dd>API 키를 메모리에만 보관합니다. 탭을 닫거나 새로고침하면 사라집니다.</dd>
     <dt>암호화 저장 · 권장</dt>
-    <dd>‘이 브라우저에 API 키 저장’과 ‘앱 공통 암호로 암호화’를 켜고 처음 한 번만 12자 이상의 암호를 설정하세요. 연결마다 다른 무작위 솔트와 암호화된 키를 저장합니다. 공통 암호는 저장하지 않으므로 잊어버리면 저장한 키를 삭제하고 다시 등록해야 합니다.</dd>
-    <dd>연습 녹음이나 답변 검토를 시작할 때, 또는 실전 타이머가 시작되기 전에 암호를 묻습니다. ‘나중에’를 선택해도 학습을 계속할 수 있습니다. 한 번 입력하면 이 탭에서 모든 암호화 키가 열립니다. 새로고침하거나 AI 연결에서 ‘모든 암호화 키 잠그기’를 누르면 다시 잠깁니다.</dd>
+    <dd>‘이 브라우저에 API 키 저장’과 ‘앱 공통 암호로 암호화’를 켜고 처음 한 번만 ${minAppPasswordLength}자 이상의 암호를 설정하세요. API 키는 ML-KEM-768과 AES-256-GCM을 사용해 저장합니다. 공통 암호는 저장하지 않으므로 잊어버리면 저장한 키를 삭제하고 다시 등록해야 합니다.</dd>
+    <dd>연습 녹음이나 답변 검토를 시작할 때, 또는 실전 타이머가 시작되기 전에 암호를 묻습니다. ‘나중에’를 선택해도 학습을 계속할 수 있습니다. 한 번 입력하면 이 탭에서 모든 암호화 키가 열립니다. 새로고침하거나 AI 연결에서 ‘모든 암호화 키 잠그기’를 누르면 다시 잠깁니다. 설정의 ‘앱 공통 암호’에서 암호를 변경할 수 있습니다.</dd>
     <dt>암호화 없이 저장</dt>
     <dd>‘이 브라우저에 API 키 저장’을 켜고 ‘앱 공통 암호로 암호화’를 끈 뒤 위험을 확인하고 ‘연결 저장’을 누르세요. 키가 브라우저에 평문으로 남아 별도 암호 없이 사용할 수 있습니다.</dd>
   </dl>
@@ -60,6 +61,7 @@ const privacyPage = `<div class="privacy-page">
 </div>`
 const tabs = {
   connections: ['sliders-horizontal', 'AI 연결'],
+  password: ['lock-keyhole', '앱 공통 암호'],
   stt: ['mic', roles.stt],
   ai: ['sparkles', roles.ai],
   voice: ['volume-2', '음성 읽기'],
@@ -90,7 +92,7 @@ const providerSearch =
   '<input class="provider-search" type="search" aria-label="제공자 검색" placeholder="제공자 검색"><small role="status" class="search-empty" hidden>일치하는 제공자가 없습니다.</small>'
 function keyStatus(p: Profile) {
   if (p.plainKey) return ' · 평문 저장됨'
-  if (p.protectedKey && p.protectedKey.version !== 2) return ' · 키 재등록 필요'
+  if (p.protectedKey && !supportedKey(p.protectedKey)) return ' · 키 재등록 필요'
   if (p.protectedKey) return connections.key(p.id) ? ' · 잠금 해제됨' : ' · 키 잠김'
   return connections.key(p.id) ? ' · 키 입력됨' : p.needsKey ? ' · 키 재입력 필요' : ''
 }
@@ -215,7 +217,7 @@ function lockedEditor(p: Profile) {
  </form>`
 }
 function editor(p: Profile, editing: boolean) {
-  const unsupported = p.protectedKey && p.protectedKey.version !== 2
+  const unsupported = p.protectedKey && !supportedKey(p.protectedKey)
   if (unsupported) delete p.protectedKey
   if (p.protectedKey && !connections.key(p.id)) return lockedEditor(p)
   return `${button('back', svg('chevron-left') + ' AI 연결', 'subback')}
@@ -228,7 +230,7 @@ function editor(p: Profile, editing: boolean) {
   <label>기본 URL<input required type="url" name="base" value="${esc(p.base)}" placeholder="https://example.com/v1"></label>
   ${p.provider === 'Google Vertex AI' ? '<small>PROJECT_ID와 리전을 바꾸고 API 키 칸에 Google Cloud 액세스 토큰을 입력하세요.</small>' : p.provider === 'Amazon Bedrock' ? '<small>사용할 AWS 리전을 지정하고 Bedrock API 키와 모델 또는 추론 프로필 ID를 입력하세요.</small>' : ''}
   <label>기본 인증 방식<select name="auth">${select(Object.fromEntries(authTypes.map((a) => [a, a])), p.auth)}</select></label>
-  <label>API 키<input type="password" name="secret" autocomplete="new-password" placeholder="인증이 필요할 때 입력"></label>
+  <label>API 키<input type="password" name="secret" autocomplete="off" placeholder="인증이 필요할 때 입력"></label>
   <small>신뢰하는 주소를 사용하고 URL에 키를 넣지 마세요.</small>
   <div class="key-options">
     <label class="key-choice"><input type="checkbox" name="persist" ${p.protectedKey || p.plainKey ? 'checked' : ''} ${!crypto.subtle && !p.plainKey ? 'disabled' : ''}>이 브라우저에 API 키 저장</label>
@@ -240,7 +242,7 @@ function editor(p: Profile, editing: boolean) {
       <label class="key-choice"><input type="checkbox" name="acceptRisk">위험을 이해했으며 암호화 없이 저장합니다.</label>
     </div>
     <div class="key-passwords" hidden>
-      <label>${connections.configured() ? '앱 공통 암호' : '앱 공통 암호 설정'}<input type="password" name="passphrase" autocomplete="off" placeholder="${connections.configured() ? '기존 앱 암호 입력' : 'API 키와 다른 12자 이상'}"></label>
+      <label>${connections.configured() ? '앱 공통 암호' : '앱 공통 암호 설정'}<input type="password" name="passphrase" autocomplete="off" placeholder="${connections.configured() ? '기존 앱 암호 입력' : `API 키와 다른 ${minAppPasswordLength}자 이상`}"></label>
       <label>암호 확인<input type="password" name="repeatPass" autocomplete="new-password"></label>
     </div>
     ${p.protectedKey ? button('lock-key', '모든 암호화 키 잠그기', 'outline') : ''}
@@ -248,6 +250,23 @@ function editor(p: Profile, editing: boolean) {
   <p class="model-hint">이 서버가 지원하는 프로토콜만 추가하세요. 기본 URL과 API 키는 이 연결의 모든 프로토콜에서 공유합니다.</p><div id="modelEditor">${modelEditor(p)}</div>
   <p class="form-error" role="alert"></p>
   <div class="form-buttons"><button type="submit" class="primary">연결 저장</button>${button('back', '취소')}${editing ? button('remove', '연결 삭제', 'danger') : ''}</div></form>`
+}
+function passwordPanel() {
+  const heading = '<h2>앱 공통 암호 변경</h2>'
+  if (!connections.configured()) {
+    return heading + '<p>AI 연결에서 API 키를 암호화해 저장하면 앱 공통 암호를 설정할 수 있습니다.</p>'
+  }
+  return `${heading}
+  <p>저장된 API 키를 새 암호로 다시 암호화하고 이 탭에서 잠급니다.</p>
+  <form data-change-password>
+    <label>현재 암호<input type="password" name="currentPass" autocomplete="current-password" required></label>
+    <label>새 암호<input type="password" name="newPass" autocomplete="new-password" minlength="${minAppPasswordLength}" required></label>
+    <small>API 키와 다른 ${minAppPasswordLength}자 이상의 암호를 입력하세요.</small>
+    <label>새 암호 확인<input type="password" name="repeatPass" autocomplete="new-password" required></label>
+    <p class="form-error" role="alert"></p>
+    <div class="form-buttons"><button type="submit" class="primary">암호 변경</button></div>
+  </form>
+  <p class="password-status" role="status"></p>`
 }
 export type Tab = keyof typeof tabs
 type Role = 'ai' | 'stt'
@@ -288,7 +307,9 @@ export class StudioSettings extends HTMLElement {
     this.addEventListener('change', (e) => this.change(e.target as HTMLInputElement | HTMLSelectElement))
     this.addEventListener('submit', (e) => {
       e.preventDefault()
-      this.submit(e.target as HTMLFormElement)
+      const form = e.target as HTMLFormElement
+      if (form.hasAttribute('data-change-password')) void this.changePassword(form)
+      else void this.submit(form)
     })
     this.addEventListener('input', (e) => {
       const field = e.target as HTMLInputElement
@@ -386,7 +407,9 @@ export class StudioSettings extends HTMLElement {
               ? privacyPage
               : this.tab === 'audio'
                 ? '<h2>오디오 장치</h2><audio-settings></audio-settings>'
-                : methodList(this.tab)
+                : this.tab === 'password'
+                  ? passwordPanel()
+                  : methodList(this.tab)
     if (!this.querySelector('.pref-layout')) {
       this.innerHTML = `<div class="pref-layout">
         <aside>
@@ -676,6 +699,37 @@ export class StudioSettings extends HTMLElement {
         status.textContent = '조회 실패 · 주소, 인증, CORS를 확인하거나 모델 ID를 입력하세요.'
     } finally {
       b.disabled = false
+    }
+  }
+  private async changePassword(form: HTMLFormElement) {
+    if (form.inert) return
+    const current = form.querySelector<HTMLInputElement>('[name=currentPass]')!
+    const next = form.querySelector<HTMLInputElement>('[name=newPass]')!
+    const repeat = form.querySelector<HTMLInputElement>('[name=repeatPass]')!
+    const error = form.querySelector('.form-error')!
+    const status = this.querySelector('.password-status')!
+    error.textContent = ''
+    status.textContent = ''
+    if (next.value !== repeat.value) {
+      error.textContent = '새 암호가 일치하지 않습니다.'
+      repeat.focus()
+      return
+    }
+    form.inert = true
+    status.textContent = '암호 변경 중…'
+    try {
+      await connections.changePassword(current.value, next.value, () => this.contains(form) && form.isConnected)
+      if (!form.isConnected) return
+      form.reset()
+      status.textContent = '앱 공통 암호를 변경했습니다. 새 암호로 잠금을 해제할 수 있습니다.'
+    } catch (e) {
+      status.textContent = ''
+      form.inert = false
+      error.textContent = e instanceof Error ? e.message : '암호를 변경하지 못했습니다.'
+    } finally {
+      current.value = ''
+      form.inert = false
+      if (form.isConnected) current.focus()
     }
   }
   async submit(form: HTMLFormElement) {

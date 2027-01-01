@@ -213,6 +213,9 @@ studio-settings {
   font-weight: 400;
   padding: 10px 12px;
 }
+.pref-inner input[type='password']:is([name='secret'], [name='repeatPass'])::-ms-reveal {
+  display: none;
+}
 .pref-inner form input:read-only {
   background: #f8f9fb;
 }

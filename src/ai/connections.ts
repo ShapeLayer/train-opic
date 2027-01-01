@@ -1,5 +1,7 @@
 import { settingKeys } from '../settings/settings-reset.ts'
-import { type ProtectedKey, passwordKey, protectKey, unlockKey } from './key-storage.ts'
+import {
+  type ProtectedKey, meetsAppPasswordMinimum, minAppPasswordLength, passwordKey, protectKey, supportedKey, unlockKey,
+} from './key-storage.ts'
 import type { Config } from './api.ts'
 export type Provider = ReturnType<typeof provider>
 export interface Model {
@@ -233,7 +235,7 @@ export function store(storage: Pick<Storage, 'getItem' | 'setItem'> & Partial<Pi
   }
   let sessionKey: CryptoKey | undefined
   let generation = 0
-  const configured = () => state.profiles.some((p) => p.protectedKey?.version === 2)
+  const configured = () => state.profiles.some((p) => supportedKey(p.protectedKey))
   function lock() {
     generation++
     sessionKey = undefined
@@ -241,10 +243,13 @@ export function store(storage: Pick<Storage, 'getItem' | 'setItem'> & Partial<Pi
   }
   async function unlock(password: string, active = () => true) {
     const epoch = generation
+    const saved = lastSaved
     const material = await passwordKey(password)
     const opened = new Map<string, string>()
+    const upgrades = new Map<string, ProtectedKey>()
     for (const p of state.profiles) {
-      if (p.protectedKey?.version !== 2) continue
+      if (!active() || epoch !== generation) return
+      if (!supportedKey(p.protectedKey)) continue
       let key: string
       try {
         key = await unlockKey(p, material)
@@ -252,9 +257,13 @@ export function store(storage: Pick<Storage, 'getItem' | 'setItem'> & Partial<Pi
         continue
       }
       opened.set(p.id, key)
+      if (p.protectedKey?.version === 2) upgrades.set(p.id, await protectKey(p, key, material))
     }
     if (!active() || epoch !== generation) return
     if (!opened.size) throw Error('앱 암호가 맞지 않거나 저장한 키를 열 수 없습니다.')
+    if (saved !== lastSaved) throw Error('암호를 확인하는 동안 설정이 변경되었습니다. 다시 시도하세요.')
+    checkCurrent()
+    if (upgrades.size) replaceProtectedKeys(upgrades)
     sessionKey = material
     for (const [id, key] of opened) secrets.set(id, key)
   }
@@ -268,13 +277,47 @@ export function store(storage: Pick<Storage, 'getItem' | 'setItem'> & Partial<Pi
     const epoch = generation
     if (configured() && !sessionKey) await unlock(password, active)
     if (!active() || epoch !== generation) return
-    if (!sessionKey && (password.trim().length < 12 || password.trim() === secret))
-      throw Error('API 키와 다른 12자 이상의 앱 암호를 입력하세요.')
+    if (!sessionKey && (!meetsAppPasswordMinimum(password) || password.trim() === secret))
+      throw Error(`API 키와 다른 ${minAppPasswordLength}자 이상의 앱 암호를 입력하세요.`)
     const material = sessionKey ?? (await passwordKey(password))
     const box = await protectKey(profile, secret, material)
     if (!active() || epoch !== generation) return
     upsert({ ...profile, protectedKey: box }, secret, selectRole)
     sessionKey = material
+  }
+  async function changePassword(current: string, next: string, active = () => true) {
+    const profiles = state.profiles.filter((p) => supportedKey(p.protectedKey))
+    if (!profiles.length) throw Error('설정된 앱 공통 암호가 없습니다.')
+    if (!meetsAppPasswordMinimum(next)) throw Error(`새 암호는 ${minAppPasswordLength}자 이상이어야 합니다.`)
+    if (current === next) throw Error('현재 암호와 다른 새 암호를 입력하세요.')
+    checkCurrent()
+    const saved = lastSaved
+    const epoch = generation
+    const oldMaterial = await passwordKey(current)
+    const newMaterial = await passwordKey(next)
+    const replacements = new Map<string, ProtectedKey>()
+    for (const profile of profiles) {
+      if (!active()) return
+      const secret = await unlockKey(profile, oldMaterial).catch(() => {
+        throw Error('현재 앱 암호가 맞지 않거나 저장된 키를 모두 열 수 없습니다.')
+      })
+      if (!active()) return
+      if (secret === next.trim()) throw Error('API 키와 다른 새 암호를 입력하세요.')
+      replacements.set(profile.id, await protectKey(profile, secret, newMaterial))
+    }
+    if (!active()) return
+    if (saved !== lastSaved || epoch !== generation)
+      throw Error('암호를 확인하는 동안 설정이 변경되었습니다. 다시 시도하세요.')
+    replaceProtectedKeys(replacements)
+    lock()
+  }
+  function replaceProtectedKeys(replacements: ReadonlyMap<string, ProtectedKey>) {
+    commit(() => {
+      state.profiles = state.profiles.map((profile) => {
+        const protectedKey = replacements.get(profile.id)
+        return protectedKey ? { ...profile, protectedKey } : profile
+      })
+    })
   }
   function selected(role: 'ai' | 'stt'): Config {
     const s = state[role]
@@ -370,13 +413,14 @@ export function store(storage: Pick<Storage, 'getItem' | 'setItem'> & Partial<Pi
     unlock,
     configured,
     saveEncrypted,
+    changePassword,
     get unlocked() {
       return !!sessionKey
     },
     requiresUnlock(role: Role) {
       const id = state[role]?.id
       return (
-        !!id && !secrets.has(id) && state.profiles.some((p) => p.id === id && p.protectedKey?.version === 2)
+        !!id && !secrets.has(id) && state.profiles.some((p) => p.id === id && supportedKey(p.protectedKey))
       )
     },
     save,

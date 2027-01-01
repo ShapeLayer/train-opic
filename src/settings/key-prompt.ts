@@ -4,25 +4,28 @@ import type { Role } from '../ai/connections.ts'
 
 // A skipped preflight should never prompt again between exam questions.
 let skipped = false
-export async function prepareAI(stage: 'practice' | 'exam' | 'request', role?: Role) {
+export async function prepareAI(stage: 'practice' | 'exam' | 'request' | 'manual', role?: Role) {
+  const manual = stage === 'manual'
+  const required = manual || stage === 'request'
   const roles: Role[] = role ? [role] : ['ai', 'stt']
   const locked = roles.filter((r) => connections.requiresUnlock(r))
-  if (!locked.length) {
+  if (!manual && !locked.length) {
     skipped = false
     return true
   }
-  if ((skipped && stage === 'practice') || connections.unlocked) return stage !== 'request'
+  if (manual && (!connections.configured() || connections.unlocked)) return connections.unlocked
+  if (!manual && ((skipped && stage === 'practice') || connections.unlocked)) return !required
   const dialog = document.createElement('dialog')
   dialog.className = 'key-prompt'
   const use = locked.map((r) => (r === 'ai' ? 'AI 채점' : '음성 전사')).join('과 ')
   const intro = stage === 'exam' ? '아직 시험 시간이 시작되지 않았습니다. ' : ''
   dialog.innerHTML = `<form autocomplete="off">
     <h2>AI 연결 잠금 해제</h2>
-    <p>${intro}${use}에 사용할 API 키가 잠겨 있습니다.</p>
+    <p>${manual ? '공통 암호로 저장한 API 키가 잠겨 있습니다.' : `${intro}${use}에 사용할 API 키가 잠겨 있습니다.`}</p>
     <label>앱 공통 암호<input type="password" required autofocus autocomplete="off"></label>
     <small>한 번 입력하면 이 탭에서 공통 암호로 저장한 연결을 모두 사용할 수 있습니다.</small>
     <p role="alert" class="form-error"></p>
-    <div class="form-buttons"><button class="primary" type="submit">잠금 해제</button><button type="button">${stage === 'request' ? '취소' : '나중에'}</button></div>
+    <div class="form-buttons"><button class="primary" type="submit">잠금 해제</button><button type="button">${required ? '취소' : '나중에'}</button></div>
   </form>`
   document.body.append(dialog)
   const form = dialog.querySelector('form')!
@@ -33,8 +36,9 @@ export async function prepareAI(stage: 'practice' | 'exam' | 'request', role?: R
       input.value = ''
       dialog.remove()
       if (!dialog.returnValue) return resolve(false)
-      skipped = dialog.returnValue !== 'unlocked'
-      resolve(stage !== 'request' || !skipped)
+      const unlocked = dialog.returnValue === 'unlocked'
+      if (unlocked || !manual) skipped = !unlocked
+      resolve(!required || unlocked)
     }
     form.querySelector<HTMLButtonElement>('[type=button]')!.onclick = () => dialog.close('skip')
     form.onsubmit = async (event) => {
@@ -44,8 +48,8 @@ export async function prepareAI(stage: 'practice' | 'exam' | 'request', role?: R
       error.textContent = '확인 중…'
       try {
         await connections.unlock(input.value, () => dialog.open)
-        if (!dialog.open) return
-        if (stage !== 'request' && locked.some((r) => connections.requiresUnlock(r))) {
+        if (!dialog.open || !connections.unlocked) return
+        if (!required && locked.some((r) => connections.requiresUnlock(r))) {
           form.querySelector('label')!.hidden = true
           input.required = false
           form.querySelector('small')!.textContent = ''

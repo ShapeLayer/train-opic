@@ -9,14 +9,19 @@ const password = 'example passphrase only for tests'
 
 test('Protected keys are bound to the connection and require the original passphrase', async () => {
   const protectedKey = await protectKey(profile, secret, password)
+  assert.equal(protectedKey.version, 3)
+  assert.equal(protectedKey.kemCiphertext.length, 1088)
   const saved = { ...profile, protectedKey }
   assert.equal(await unlockKey(saved, password), secret)
   assert.notDeepEqual(await protectKey(profile, secret, password), protectedKey)
   await assert.rejects(unlockKey(saved, 'incorrect'))
   await assert.rejects(unlockKey({ ...saved, base: 'https://example.org' }, password))
   await assert.rejects(protectKey(profile, secret, 'short'))
-  protectedKey.ciphertext[0] ^= 1
-  await assert.rejects(unlockKey(saved, password))
+  for (const field of ['ciphertext', 'wrappedSeed', 'kemCiphertext'] as const) {
+    const damaged = structuredClone(saved)
+    damaged.protectedKey[field][0] ^= 1
+    await assert.rejects(unlockKey(damaged, password))
+  }
 })
 test('Persist only ciphertext, lock after reload, and prevent stale tabs restoring removed keys', async () => {
   let value: string | null = null
@@ -89,9 +94,34 @@ function memoryStorage() {
   }
 }
 const second = { ...profile, id: 'another' }
+test('Unlocking a legacy AES-GCM key upgrades the stored format without changing the password', async () => {
+  const storage = memoryStorage()
+  const legacy = {
+    version: 2 as const,
+    salt: Array.from({ length: 16 }, (_, i) => i + 1),
+    iv: Array.from({ length: 12 }, (_, i) => 32 + i),
+    ciphertext: [...Buffer.from('hafFeXHpKS4r1w3qUW2lARYg8dTiD92wETSHHX/mP42WdQ==', 'base64')],
+  }
+  store(storage).upsert({ ...profile, protectedKey: legacy }, '', 'ai')
+  const original = storage.getItem()
+  const reopened = store(storage)
+  assert.equal(reopened.requiresUnlock('ai'), true)
+  await assert.rejects(reopened.unlock('incorrect'))
+  assert.equal(storage.getItem(), original)
+  await reopened.unlock(password)
+  assert.equal(reopened.keys.ai, secret)
+  assert.equal(reopened.state.profiles[0].protectedKey?.version, 3)
+  const migrated = store(storage)
+  await migrated.unlock(password)
+  assert.equal(migrated.keys.ai, secret)
+})
+
 test('One app password unlocks both roles with independent salts and IVs', async () => {
   const storage = memoryStorage()
   const c = store(storage)
+  const password = 'A字-🙂bc'
+  await assert.rejects(c.saveEncrypted(profile, secret, 'abcde', 'ai'), /6자/)
+  await assert.rejects(c.saveEncrypted(profile, secret, '🙂🙂🙂', 'ai'), /6자/)
   await c.saveEncrypted(profile, secret, password, 'ai')
   await c.saveEncrypted(second, 'second-secret', '', 'stt')
   const [a, b] = c.state.profiles.map((p) => p.protectedKey!)
@@ -123,4 +153,44 @@ test('Unsupported encrypted records cannot set the app password or trigger a pro
   await assert.rejects(fresh.unlock(password))
   assert.equal(fresh.keys.ai, '')
   assert.equal(storage.getItem(), JSON.stringify(data))
+})
+
+test('Changing the app password rewrites every encrypted key in one save and locks the tab', async () => {
+  const storage = memoryStorage()
+  let blockWrite = false
+  const c = store({
+    ...storage,
+    setItem: (key, value) => {
+      if (blockWrite) throw Error('quota')
+      storage.setItem(key, value)
+    },
+  })
+  const next = 'abc123'
+  const plain = { ...profile, id: 'plain' }
+  await c.saveEncrypted(profile, secret, password, 'ai')
+  await c.saveEncrypted(second, 'second-secret', '', 'stt')
+  c.upsert(plain, 'plain-secret', undefined, true)
+  const original = storage.getItem()
+
+  await assert.rejects(c.changePassword(password, 'abc12'), /6자/)
+  await assert.rejects(c.changePassword('incorrect', next), /현재 앱 암호/)
+  await c.changePassword(password, next, () => false)
+  assert.equal(storage.getItem(), original)
+  blockWrite = true
+  await assert.rejects(c.changePassword(password, next), /quota/)
+  assert.equal(storage.getItem(), original)
+  assert.equal(c.keys.ai, secret)
+  assert.equal(c.keys.stt, 'second-secret')
+
+  blockWrite = false
+  await c.changePassword(password, next)
+  assert.equal(c.unlocked, false)
+  assert.equal(c.keys.ai, '')
+  assert.equal(c.keys.stt, '')
+  assert.equal(c.key(plain.id), 'plain-secret')
+  const reopened = store(storage)
+  await assert.rejects(reopened.unlock(password))
+  await reopened.unlock(next)
+  assert.equal(reopened.keys.ai, secret)
+  assert.equal(reopened.keys.stt, 'second-secret')
 })

@@ -1422,7 +1422,8 @@ studio-notifications {
 studio-header:not(:has(.quick-search)) studio-notifications {
   margin-left: auto;
 }
-.bell {
+.bell,
+.key-lock {
   position: relative;
   width: 35px;
   height: 35px;
@@ -1532,5 +1533,5 @@ studio-notifications h2 {
 }
 @media (max-width: 380px) {
   studio-header .ss-tabs__tab { font-size: 12px; padding-inline: 2px; }
-  studio-header .bell, studio-header .quick-search, studio-header .gear { width: 29px; padding: 0; }
+  studio-header .bell, studio-header .key-lock, studio-header .quick-search, studio-header .gear { width: 29px; padding: 0; }
 }

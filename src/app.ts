@@ -2,11 +2,12 @@ import { recordingOptions, routeAudio } from './voice/audio-devices.ts'
 import { size } from './storage/cache-view.ts'
 import { showOverlay } from './ui/overlay.ts'
 import { packStudy, unpackStudy, mergeStudy, selectedStudy, type Backup } from './storage/study-backup.ts'
-import { prepareAI } from './settings/key-prompt.ts'
+import { prepareAI as promptForAI } from './settings/key-prompt.ts'
 import type { Question } from './questions/questions.ts'
 import type { Transcript } from './analysis/assessment.ts'
 import type { Progress } from './ai/api.ts'
 import { prepareWhisper } from './ai/local-speech.ts'
+import { supportedKey } from './ai/key-storage.ts'
 import type { Tab } from './settings/settings.ts'
 import type { StudioMenu } from './ui/menu.ts'
 import { playSpeech, stopSpeech, changeRate, prepareVoice } from './voice/player.ts'
@@ -208,6 +209,23 @@ function register(tag: string, template: () => string) {
   )
 }
 register('studio-header', () => header(page, searchLabel()))
+function syncKeyLock() {
+  const button = $('button[data-action="keylock"]')
+  button.hidden = !connections.configured()
+  if (button.hidden) return
+  const unlocked = connections.unlocked
+  const label = unlocked ? 'AI 연결 잠그기' : 'AI 연결 잠금 해제'
+  button.innerHTML = icon(unlocked ? 'lock-keyhole-open' : 'lock-keyhole')
+  button.setAttribute('aria-label', label)
+  button.title = label
+  if (unlocked) button.removeAttribute('aria-haspopup')
+  else button.setAttribute('aria-haspopup', 'dialog')
+}
+const prepareAI: typeof promptForAI = async (stage, role) => {
+  const ready = await promptForAI(stage, role)
+  syncKeyLock()
+  return ready
+}
 function filters() {
   return `<div class="filters">
   <select aria-label="주제" id="topic">${options(['전체 주제', ...topics], topic)}</select>
@@ -618,6 +636,7 @@ function settings(tab: Tab = 'connections', profileId?: string) {
     if (location.hash === '#privacy') history.replaceState(null, '', location.pathname + location.search)
     workspace.hidden = false
     menu.hidden = false
+    syncKeyLock()
     if (page === 'practice' && panel === 'review') {
       $('.detail').innerHTML = details()
       mountReview()
@@ -682,7 +701,7 @@ function studyTransfer(importing: boolean) {
       const entries = result.answers.filter((a) => !a.blob || hasHistory(a)).length
       const hasStudy = !!(result.answers.length || result.sessions.length)
       const profiles = (importing ? result.settings?.connections : connections.state)?.profiles ?? []
-      const encrypted = profiles.filter((p) => p.protectedKey?.version === 2).length
+      const encrypted = profiles.filter((p) => supportedKey(p.protectedKey)).length
       const plain = profiles.filter((p) => p.plainKey).length
       const description = [
         `AI 연결 ${profiles.length}개`,
@@ -966,6 +985,7 @@ function render() {
   }[page]
   updateMenu()
   $('studio-header').connectedCallback()
+  syncKeyLock()
   $('main').innerHTML = '<' + tag + '></' + tag + '>'
   mountReview()
   if (page === 'exam' && exam && !exam.done) tick()
@@ -1140,6 +1160,13 @@ document.addEventListener('click', (e) => {
 })
 async function handle(action: string, target?: HTMLButtonElement): Promise<void> {
   const [id, n] = action.split('-')
+  if (id === 'keylock' && connections.configured()) {
+    if (connections.unlocked) {
+      connections.lock()
+      syncKeyLock()
+    } else await prepareAI('manual')
+    return
+  }
   const list = matches(),
     pos = list.indexOf(q)
   if (busy || id === 'close') {
@@ -1399,6 +1426,7 @@ customElements.define(
     async connectedCallback() {
       this.innerHTML =
         '<div><studio-menu></studio-menu><studio-header></studio-header></div><div class="workspace"><main></main></div><dialog></dialog><div id="notice" role="status"></div>'
+      syncKeyLock()
       $('studio-menu').addEventListener('command', (e) => handle((e as CustomEvent<string>).detail))
       $('dialog').oncancel = () => busy?.abort()
       $('dialog').onclose = () => {

@@ -1,10 +1,24 @@
 import { cp, readFile, readdir, rm } from 'node:fs/promises'
+import { build } from 'esbuild'
 
 const testing = process.argv.includes('--ui')
 const out = testing ? '.ui-test' : 'dist'
 // The UI build keeps src/ and tests/ as siblings so test modules can import the app.
 const app = testing ? out + '/src' : out
 await cp('public', app, { recursive: true })
+const keyStorage = app + '/ai/key-storage.js'
+await build({
+  entryPoints: [keyStorage],
+  outfile: keyStorage,
+  allowOverwrite: true,
+  bundle: true,
+  platform: 'browser',
+  format: 'esm',
+  target: 'es2022',
+})
+for (const name of ['post-quantum', 'hashes', 'curves']) {
+  await cp(`node_modules/@noble/${name}/LICENSE`, `${app}/licenses/noble-${name}-LICENSE.txt`)
+}
 if (testing) {
   await cp('tests/kitchen-sink.html', out + '/kitchen-sink.html')
   await cp('tests/kitchen-sink.css', app + '/kitchen-sink.css')
