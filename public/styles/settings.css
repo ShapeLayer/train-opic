@@ -235,9 +235,10 @@ studio-settings {
 }
 .model-row {
   position: relative;
-  display: flex;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) minmax(0, 1fr) auto;
   align-items: center;
-  gap: 8px;
+  gap: 4px 8px;
   padding: 6px;
   border: 1px solid var(--line);
   border-radius: 10px;
@@ -294,29 +295,24 @@ studio-settings {
   overflow-wrap: anywhere;
   min-width: 0;
 }
-.model-row input {
-  flex: 1;
-}
-.model-row:has(> .model-options[open]) {
-  align-items: start;
+.model-row > :is(.model-id, .alias) {
+  width: 100%;
 }
 .model-options {
-  flex: none;
-  min-width: 132px;
+  grid-column: 2 / -2;
+  grid-row: 2;
+  min-width: 0;
   font-size: 12px;
 }
 .model-options summary {
   display: flex;
   align-items: center;
   gap: 4px;
-  min-height: 40px;
-  padding: 6px;
+  width: fit-content;
+  padding: 2px 0;
   list-style: none;
-  border: 1px solid var(--line);
-  border-radius: var(--control-radius);
   cursor: pointer;
   color: var(--muted);
-  white-space: nowrap;
 }
 .model-options summary::-webkit-details-marker {
   display: none;
@@ -331,7 +327,7 @@ studio-settings {
   display: flex;
   align-items: center;
   gap: 6px;
-  margin: 8px 6px 2px;
+  margin: 4px 0 2px 18px;
   color: var(--muted);
   font-weight: 400;
 }
@@ -482,20 +478,8 @@ studio-settings {
     flex-wrap: wrap;
   }
   .model-row {
-    display: grid;
-    grid-template-columns: auto minmax(0, 1fr) auto;
-    gap: 6px;
-  }
-  .model-row .model-grip {
-    grid-column: 1;
-    grid-row: 1/3;
-  }
-  .model-row > :is(input, .model-options) {
-    grid-column: 2;
-  }
-  .model-row [data-pref='drop'] {
-    grid-column: 3;
-    grid-row: 1/3;
+    --model-control-width: 32px;
+    column-gap: 6px;
   }
   .form-buttons {
     gap: 6px;
@@ -867,8 +851,7 @@ study-storage input {
   margin-top: 16px;
 }
 .model-row button {
-  flex: none;
-  width: 40px;
+  width: var(--model-control-width, 40px);
   height: 40px;
   padding: 0;
 }

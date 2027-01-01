@@ -42,10 +42,10 @@ const samples = [
 <label class="key-choice"><input type="checkbox" checked>이 브라우저에 저장</label>
 <div class="api-group"><label class="api-switch">음성 전사 사용<input type="checkbox" role="switch" checked></label>
 <div class="model-block"><div class="api-grid"><label>프로토콜<select><option>OpenAI 호환</option></select></label><label>인증 방식<select><option>Bearer</option></select></label></div>
-<div class="model-row"><input aria-label="채점 모델 ID" value="gpt-audio"><input aria-label="모델 표시 이름" placeholder="표시 이름 (선택)">
+<div class="model-row"><button type="button" class="model-grip" aria-label="모델 순서 변경">${icon('grip-vertical')}</button><input aria-label="채점 모델 ID" value="gpt-audio"><input aria-label="모델 표시 이름" placeholder="표시 이름 (선택)">
+<button type="button" data-pref="drop" aria-label="모델 삭제">${icon('trash-2')}<span>삭제</span></button>
 <details class="model-options"><summary aria-label="모델 옵션 · 오디오 첨부">${icon('chevron-right', 14)}<span class="model-option-status">오디오 첨부</span></summary>
-<label class="model-audio"><input type="checkbox" class="model-audio-input" checked>오디오 첨부 지원</label></details>
-<button type="button" data-pref="drop" aria-label="모델 삭제">${icon('trash-2')}<span>삭제</span></button></div></div></div>
+<label class="model-audio"><input type="checkbox" class="model-audio-input" checked>오디오 첨부 지원</label></details></div></div></div>
 <label>답변<textarea rows="3" placeholder="영어로 답변을 작성하세요."></textarea></label>
 <div class="form-buttons"><button type="submit" class="primary">저장</button><button type="reset">초기화</button><button type="button" class="danger">연결 삭제</button></div></form></div>`,
   `<question-list><div class="tools"><input id="search" type="search" aria-label="문제 검색" placeholder="주제, 한글·영어 검색"><div class="filters"><select id="topic" aria-label="주제"><option>전체 주제</option><option>집</option></select>${btn('only', 'bookmark', '북마크', '', 'aria-pressed="false"')}</div></div><div id="rows"></div></question-list>`,

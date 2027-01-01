@@ -194,7 +194,8 @@ function modelRow(role: string, m: Model, format: string) {
     <button type="button" class="model-grip" aria-label="모델 순서 변경" title="드래그하거나 위·아래 화살표 키를 눌러 순서 변경">${svg('grip-vertical')}</button>
     <input aria-label="${roles[role.split('-')[0]]} 모델 ID" placeholder="모델 ID" class="model-id" list="models-${esc(role)}" value="${esc(m.id)}">
     <input aria-label="모델 표시 이름" placeholder="표시 이름 (선택)" class="alias" value="${esc(m.name)}">
-    ${role.startsWith('ai') ? modelOptions(m, format) : ''}<button type="button" data-pref="drop" aria-label="모델 삭제">${svg('trash-2')}<span>삭제</span></button>
+    <button type="button" data-pref="drop" aria-label="모델 삭제">${svg('trash-2')}<span>삭제</span></button>
+    ${role.startsWith('ai') ? modelOptions(m, format) : ''}
   </div>`
 }
 function apiBlock(id: string, r: Profile['routes'][string]) {
