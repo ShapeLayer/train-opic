@@ -7,6 +7,7 @@ export type Provider = ReturnType<typeof provider>
 export interface Model {
   id: string
   name: string
+  audioInput?: boolean
 }
 export interface Profile {
   id: string
@@ -327,12 +328,14 @@ export function store(storage: Pick<Storage, 'getItem' | 'setItem'> & Partial<Pi
     const route = p?.routes[id]
     if (!s?.id || !p || !route || route.disabled)
       return { name: '미사용', format: 'none', model: '', auth: '', url: '' }
+    const model = route.models.find((m) => m.id === s.model)
     return {
       name: p.name,
       model: s.model,
       auth: route.auth || p.auth,
       format: route.format,
       url: endpoint(p, id),
+      ...(role === 'ai' && model?.audioInput !== undefined ? { audioInput: model.audioInput } : {}),
     }
   }
   function removeSelection(role: 'ai' | 'stt') {

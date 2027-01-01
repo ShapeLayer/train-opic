@@ -297,6 +297,49 @@ studio-settings {
 .model-row input {
   flex: 1;
 }
+.model-row:has(> .model-options[open]) {
+  align-items: start;
+}
+.model-options {
+  flex: none;
+  min-width: 132px;
+  font-size: 12px;
+}
+.model-options summary {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 40px;
+  padding: 6px;
+  list-style: none;
+  border: 1px solid var(--line);
+  border-radius: var(--control-radius);
+  cursor: pointer;
+  color: var(--muted);
+  white-space: nowrap;
+}
+.model-options summary::-webkit-details-marker {
+  display: none;
+}
+.model-options[open] summary svg {
+  transform: rotate(90deg);
+}
+.model-options[open] .model-option-status {
+  visibility: hidden;
+}
+.pref-inner form .model-options .model-audio {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 8px 6px 2px;
+  color: var(--muted);
+  font-weight: 400;
+}
+.pref-inner form .model-row .model-audio-input {
+  flex: none;
+  margin: 0;
+  padding: 0;
+}
 .model-row button {
   color: #6b717c;
 }
@@ -447,7 +490,7 @@ studio-settings {
     grid-column: 1;
     grid-row: 1/3;
   }
-  .model-row > input {
+  .model-row > :is(input, .model-options) {
     grid-column: 2;
   }
   .model-row [data-pref='drop'] {

@@ -118,8 +118,15 @@ test('Settings backups preserve saved key modes and exclude temporary keys', asy
 test('All provider defaults round-trip and invalid settings and bookmarks are rejected', async () => {
   const connections = migrate()
   connections.profiles = providers.map((p, i) => ({ ...createProfile(p), id: 'srv-' + i }))
+  const openAI = connections.profiles[0]
+  const model = openAI.routes.ai.models[0]
+  model.audioInput = true
+  connections.ai = { id: openAI.id, model: model.id }
   const settings = { connections, voice: 'instant' }
-  assert.equal(portableSettings(settings).connections.profiles.length, providers.length)
+  const portable = portableSettings(settings).connections
+  assert.equal(portable.profiles.length, providers.length)
+  const restored = store({ getItem: () => JSON.stringify(portable), setItem() {} })
+  assert.equal(restored.config.ai.audioInput, true)
   connections.profiles[0].base = 'https://example.org/?api_key=invalid'
   assert.throws(() => portableSettings(settings))
   await assert.rejects(unpackStudy(packStudy({ answers: [], sessions: [], bookmarks: [1337] }), 5))

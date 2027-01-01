@@ -103,7 +103,7 @@ export function instructions(batch: boolean, audio = false, limited = false, tas
   return [
     routine ? routineRubric + '\n' + routineGuide : rubric,
     audio
-      ? '첨부 음성에서 실제로 들리는 발음과 쉼이 이해에 미친 영향만 accuracy에 덧붙인다.'
+      ? '녹음이 첨부된 문항에 한해 실제로 들리는 발음과 쉼이 이해에 미친 영향만 accuracy에 덧붙인다.'
       : '음성이 제공되지 않았다. 발음, 억양, 실제 유창성이나 말하기 속도를 추측하지 않는다.',
     batch
       ? '실전 모의시험 전체를 한 번에 평가한다. 문항별 점수를 평균 내지 않는다. 여러 주제와 과제에 걸쳐 유지되는 수준, 시간대별 서술, 돌발 상황 대응, 수행이 무너지는 지점을 서로 다른 문항 근거로 대조한다. 미응답은 미관찰로 표시한다. 한 문항의 주제 이탈만으로 전체 등급 상한을 정하지 않는다. 다른 문항에서 같은 과제를 수행한 근거가 있는지 확인하고 반복되는 어려움과 구별한다. 응답한 각 문항에 evidence를 하나씩 작성한다.'

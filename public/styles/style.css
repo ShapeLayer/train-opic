@@ -573,8 +573,7 @@ dialog {
 dialog::backdrop {
   background: #151a2459;
 }
-dialog:has(form),
-dialog:has(#progress) {
+dialog:has(form) {
   width: min(92%, 560px);
   padding: 26px;
 }
@@ -621,9 +620,6 @@ label {
   grid-template-columns: 110px 1fr;
   align-items: center;
   margin: 8px 0;
-}
-#progress {
-  margin-top: 20px;
 }
 .mock {
   text-align: center;
@@ -1015,6 +1011,17 @@ question-list .row b {
   display: flex;
   align-items: center;
   gap: 8px;
+}
+.task-progress {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  color: var(--muted);
+  font-size: 13px;
+}
+.task-progress button {
+  padding: 5px 10px;
 }
 .results h3 {
   flex-wrap: wrap;

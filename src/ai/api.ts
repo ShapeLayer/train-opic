@@ -1,7 +1,7 @@
 import { recognizeLocal } from './local-speech.ts'
 import { fetchAPI, formatError, readAPIJson, responseError } from './api-errors.ts'
 import type { Entry } from '../analysis/assessment.ts'
-export type Config = ReturnType<typeof preset>
+export type Config = ReturnType<typeof preset> & { audioInput?: boolean }
 type Presets = Record<string, string[]>
 export type Progress = (status: string) => void
 import { measure, readWords, type Word } from '../analysis/timing.ts'
@@ -85,6 +85,17 @@ export const transcribers: Presets = {
 export function preset(group: Presets, name = Object.keys(group)[0]) {
   const [format, url, model, auth = 'Bearer'] = group[name]
   return { name, format, url, model, auth }
+}
+export function supportsAudioInput({ format, model, audioInput }: Pick<Config, 'format' | 'model' | 'audioInput'>) {
+  if (!['gemini', 'chat', 'responses'].includes(format)) return false
+  if (audioInput !== undefined) return audioInput
+  if (
+    /^(?:models\/|google\/)?gemini-(?:1\.5|[23](?:\.\d+)?)-(?:flash|pro)(?:-|$)/i.test(model) &&
+    !/-(?:image|tts|live|native-audio)(?:-|$)/i.test(model)
+  ) return true
+  return format === 'chat'
+    ? /^(?:openai\/)?gpt-(?:audio|4o(?:-mini)?-audio-preview)(?:[-.]|$)/i.test(model)
+    : format === 'responses' && /^(?:openai\/)?gpt-6\.3-astra(?:-|$)/i.test(model)
 }
 const timelyOrigin = 'https://hello.timelyai.io'
 
@@ -185,33 +196,57 @@ export async function assess(
     batch = false,
     audio = null,
     warmup = false,
-  }: { batch?: boolean; audio?: Blob | null; warmup?: boolean } = {},
+    progress,
+  }: { batch?: boolean; audio?: Blob | { number: number; blob: Blob }[] | null; warmup?: boolean; progress?: Progress } = {},
 ) {
+  const recordings = audio instanceof Blob ? [{ number: items[0]?.number ?? 1, blob: audio }] : audio ?? []
+  if (recordings.length && !supportsAudioInput(c))
+    throw Error('선택한 모델과 API 프로토콜에서 오디오 입력을 사용할 수 없습니다.')
   const limited = warmup || (batch && coverage(items).limited)
-  const system = instructions(batch, !!audio, limited, items[0]?.type)
+  const system = instructions(batch, recordings.length > 0, limited, items[0]?.type)
   const prompt = JSON.stringify({ responses: items })
+  const parts: Record<string, unknown>[] = []
+  let totalBytes = 0
+  for (const { number, blob } of recordings) {
+    signal.throwIfAborted()
+    progress?.(`${number}번 녹음 준비 중…`)
+    const wav = wave(await decode(blob))
+    totalBytes += wav.size
+    if (totalBytes > 13_000_000) throw Error('녹음 첨부 용량을 초과했습니다. 첨부를 해제하거나 문항별로 채점하세요.')
+    signal.throwIfAborted()
+    const data = await base64(wav)
+    const text = `${number}번 문항 녹음`
+    if (c.format === 'gemini') {
+      parts.push({ text }, { inlineData: { mimeType: 'audio/wav', data } })
+    } else if (c.format === 'responses') {
+      parts.push(
+        { type: 'input_text', text },
+        { type: 'input_audio', audio_url: `data:audio/wav;base64,${data}` },
+      )
+    } else {
+      parts.push({ type: 'text', text }, { type: 'input_audio', input_audio: { data, format: 'wav' } })
+    }
+  }
   let body: Record<string, unknown> = {
     model: c.model,
     messages: [
       { role: 'system', content: system },
-      { role: 'user', content: prompt },
+      { role: 'user', content: parts.length ? [{ type: 'text', text: prompt }, ...parts] : prompt },
     ],
   }
-  if (audio && c.format !== 'gemini') throw Error('음성 첨부는 Gemini에서만 지원합니다.')
   if (c.format === 'gemini') {
-    const parts: Record<string, unknown>[] = [{ text: prompt }]
-    if (audio) {
-      const wav = wave(await decode(audio))
-      if (wav.size > 13_000_000) throw Error('음성 첨부 용량을 초과했습니다. 음성 첨부를 해제하세요.')
-      parts.push({ inlineData: { mimeType: 'audio/wav', data: await base64(wav) } })
-    }
     body = {
       systemInstruction: { parts: [{ text: system }] },
-      contents: [{ parts }],
+      contents: [{ parts: [{ text: prompt }, ...parts] }],
       generationConfig: { responseMimeType: 'application/json' },
     }
-  } else if (c.format === 'responses') body = { model: c.model, instructions: system, input: prompt }
-  else if (c.format === 'claude')
+  } else if (c.format === 'responses') {
+    body = {
+      model: c.model,
+      instructions: system,
+      input: parts.length ? [{ role: 'user', content: [{ type: 'input_text', text: prompt }, ...parts] }] : prompt,
+    }
+  } else if (c.format === 'claude')
     body = {
       model: c.model,
       system,
@@ -227,12 +262,13 @@ export async function assess(
   else if (c.format === 'cohere') body.stream = false
   else if (c.format === 'ollama') Object.assign(body, { stream: false, format: 'json' })
   signal.throwIfAborted()
+  progress?.('AI 채점 중…')
   const result = await send(c, key, body, signal)
   signal.throwIfAborted()
   return report(result, items, batch, limited)
 }
 function base64(file: Blob) {
-  return new Promise((resolve, reject) => {
+  return new Promise<string>((resolve, reject) => {
     const reader = new FileReader()
     reader.onload = () => resolve(String(reader.result).split(',')[1])
     reader.onerror = reject

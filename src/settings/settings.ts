@@ -10,7 +10,7 @@ declare global {
   }
 }
 import { providerIcons } from './provider-icons.ts'
-import { apiURL, requestHeaders, type Config } from '../ai/api.ts'
+import { apiURL, requestHeaders, supportsAudioInput, type Config } from '../ai/api.ts'
 import { minAppPasswordLength, supportedKey } from '../ai/key-storage.ts'
 import { fetchAPI, formatError, readAPIJson, responseError } from '../ai/api-errors.ts'
 import {
@@ -170,12 +170,31 @@ function voiceList() {
   <p id="downloadState" role="status"></p>
   ${button('preview', svg('volume-2') + '미리 듣기', 'sound')}<p id="voiceStatus" role="status"></p>`
 }
-function modelRow(role: string, m: Model) {
+const audioStatus = (checked: boolean) => checked ? '오디오 첨부' : '오디오 첨부 미지원'
+
+function modelOptions(m: Model, format: string) {
+  const input = { format, model: m.id }
+  const checked = supportsAudioInput({ ...input, audioInput: m.audioInput })
+  const supported = supportsAudioInput({ ...input, audioInput: true })
+  const status = audioStatus(checked)
+  return `<details class="model-options">
+    <summary aria-label="모델 옵션 · ${status}">
+      ${svg('chevron-right', 14)}<span class="model-option-status">${status}</span>
+    </summary>
+    <label class="model-audio" title="이 모델이 녹음을 입력으로 받을 수 있으면 체크하세요.">
+      <input type="checkbox" class="model-audio-input"
+        ${checked ? 'checked' : ''} ${supported ? '' : 'disabled'}
+        ${m.audioInput === undefined ? '' : `data-audio-override="${m.audioInput}"`}>
+      오디오 첨부 지원
+    </label>
+  </details>`
+}
+function modelRow(role: string, m: Model, format: string) {
   return `<div class="model-row">
     <button type="button" class="model-grip" aria-label="모델 순서 변경" title="드래그하거나 위·아래 화살표 키를 눌러 순서 변경">${svg('grip-vertical')}</button>
     <input aria-label="${roles[role.split('-')[0]]} 모델 ID" placeholder="모델 ID" class="model-id" list="models-${esc(role)}" value="${esc(m.id)}">
     <input aria-label="모델 표시 이름" placeholder="표시 이름 (선택)" class="alias" value="${esc(m.name)}">
-    <button type="button" data-pref="drop" aria-label="모델 삭제">${svg('trash-2')}<span>삭제</span></button>
+    ${role.startsWith('ai') ? modelOptions(m, format) : ''}<button type="button" data-pref="drop" aria-label="모델 삭제">${svg('trash-2')}<span>삭제</span></button>
   </div>`
 }
 function apiBlock(id: string, r: Profile['routes'][string]) {
@@ -191,7 +210,7 @@ function apiBlock(id: string, r: Profile['routes'][string]) {
   <div class="model-tools">${button('fetch', svg('refresh-cw') + ' 모델 불러오기', 'outline')}<small class="model-status" ${id === 'ai' ? 'id="modelStatus"' : ''} role="status"></small></div>
   <datalist id="models-${esc(id)}"></datalist>
   <h3>모델</h3>
-  <div class="models">${r.models.map((m) => modelRow(id, m)).join('')}</div>
+  <div class="models">${r.models.map((m) => modelRow(id, m, r.format)).join('')}</div>
   <div class="model-actions">${button('insert:' + id, '＋ 모델 추가', 'outline')}</div>
   <div class="model-order-status" role="status"></div>
   <fieldset class="fetched-models" hidden>
@@ -331,6 +350,7 @@ export class StudioSettings extends HTMLElement {
     this.addEventListener('input', (e) => {
       const field = e.target as HTMLInputElement
       if (field.matches('.model-id')) {
+        this.detectModelAudio(field.closest('.model-row')!)
         this.updateFetchedModels(field.closest<HTMLElement>('.model-block')!)
       }
       if (field.name === 'secret') {
@@ -539,6 +559,11 @@ export class StudioSettings extends HTMLElement {
     }
   }
   change(t: HTMLInputElement | HTMLSelectElement) {
+    if (t instanceof HTMLInputElement && t.matches('.model-audio-input')) {
+      t.dataset.audioOverride = String(t.checked)
+      this.updateModelAudioStatus(t)
+      return
+    }
     if (t.matches('.fetched-model-list input'))
       return this.updateFetchedModels(t.closest<HTMLElement>('.model-block')!)
     if (t.name === 'persist' || t.name === 'encrypt') {
@@ -552,6 +577,7 @@ export class StudioSettings extends HTMLElement {
     if (t.classList.contains('wire-format')) {
       const block = t.closest('.model-block')!
       const format = t.value
+      block.querySelectorAll('.model-row').forEach((row) => this.detectModelAudio(row))
       const base = fields(t.form!).base
       if (
         this.draft?.provider === customProvider &&
@@ -664,7 +690,8 @@ export class StudioSettings extends HTMLElement {
     if (op === 'insert') {
       const block = b!.closest('.model-block')!
       const parent = block.querySelector('.models')!
-      parent.insertAdjacentHTML('beforeend', modelRow(id, { id: '', name: '' }))
+      const format = block.querySelector<HTMLSelectElement>('.wire-format')!.value
+      parent.insertAdjacentHTML('beforeend', modelRow(id, { id: '', name: '' }, format))
       return parent.lastElementChild!.querySelector('input')!.focus()
     }
     if (op === 'drop') {
@@ -820,11 +847,28 @@ export class StudioSettings extends HTMLElement {
     block.querySelector<HTMLButtonElement>('[data-pref="add-fetched"]')!.disabled =
       !options.some((option) => option.checked)
   }
+  private detectModelAudio(row: Element) {
+    const checkbox = row.querySelector<HTMLInputElement>('.model-audio-input')
+    if (!checkbox) return
+    const format = row.closest('.model-block')!.querySelector<HTMLSelectElement>('.wire-format')!.value
+    const model = row.querySelector<HTMLInputElement>('.model-id')!.value.trim()
+    delete checkbox.dataset.audioOverride
+    checkbox.disabled = !supportsAudioInput({ format, model, audioInput: true })
+    checkbox.checked = supportsAudioInput({ format, model })
+    this.updateModelAudioStatus(checkbox)
+  }
+  private updateModelAudioStatus(checkbox: HTMLInputElement) {
+    const summary = checkbox.closest('.model-options')!.querySelector('summary')!
+    const status = audioStatus(checkbox.checked)
+    summary.querySelector('.model-option-status')!.textContent = status
+    summary.setAttribute('aria-label', '모델 옵션 · ' + status)
+  }
   private addFetchedModels(block: HTMLElement) {
     this.updateFetchedModels(block)
     const selected = [...block.querySelectorAll<HTMLInputElement>('.fetched-model-list input:checked')]
     if (!selected.length) return
     const models = block.querySelector('.models')!
+    const format = block.querySelector<HTMLSelectElement>('.wire-format')!.value
     const blankIds = [...models.querySelectorAll<HTMLInputElement>('.model-id')].filter(
       (input) =>
         !input.value.trim() && !input.closest('.model-row')!.querySelector<HTMLInputElement>('.alias')!.value.trim(),
@@ -833,7 +877,8 @@ export class StudioSettings extends HTMLElement {
       const blank = blankIds.shift()
       if (blank) {
         blank.value = option.value
-      } else models.insertAdjacentHTML('beforeend', modelRow(block.dataset.role!, { id: option.value, name: '' }))
+        this.detectModelAudio(blank.closest('.model-row')!)
+      } else models.insertAdjacentHTML('beforeend', modelRow(block.dataset.role!, { id: option.value, name: '' }, format))
     }
     this.updateFetchedModels(block)
     block.querySelector('.model-status')!.textContent = `${selected.length}개 모델을 추가했습니다.`
@@ -967,10 +1012,14 @@ export class StudioSettings extends HTMLElement {
           if (!disabled && seen.has(format + ':' + path))
             throw Error('같은 프로토콜과 경로의 모델은 한 곳에 추가하세요.')
           seen.add(format + ':' + path)
-          const models = [...block.querySelectorAll('.model-row')].map((row) => ({
-            id: row.querySelector<HTMLInputElement>('.model-id')!.value.trim(),
-            name: row.querySelector<HTMLInputElement>('.alias')!.value.trim(),
-          }))
+          const models = [...block.querySelectorAll('.model-row')].map((row) => {
+            const audio = row.querySelector<HTMLInputElement>('.model-audio-input')?.dataset.audioOverride
+            return {
+              id: row.querySelector<HTMLInputElement>('.model-id')!.value.trim(),
+              name: row.querySelector<HTMLInputElement>('.alias')!.value.trim(),
+              ...(audio === 'true' || audio === 'false' ? { audioInput: audio === 'true' } : {}),
+            }
+          })
           if (!disabled) {
             if (!models.length || (!['raw', 'cpp'].includes(format) && models.some((m) => !m.id)))
               throw Error(roles[role] + ' 모델 ID를 입력하거나 사용을 끄세요.')

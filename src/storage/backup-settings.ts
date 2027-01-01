@@ -47,7 +47,8 @@ function portableProfile(p: Profile): Profile {
     requireValid(Array.isArray(r.models) && (r.disabled || r.models.length))
     const models = r.models.map((m) => {
       requireValid(typeof m.id === 'string' && typeof m.name === 'string')
-      return { id: m.id, name: m.name }
+      requireValid(m.audioInput === undefined || typeof m.audioInput === 'boolean')
+      return { id: m.id, name: m.name, ...(m.audioInput !== undefined ? { audioInput: m.audioInput } : {}) }
     })
     routes[id] = { format: r.format, path: r.path, auth: r.auth, disabled: !!r.disabled, models }
   }

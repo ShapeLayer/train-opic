@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { entry, coverage, report, measure } from '../src/analysis/assessment.ts'
-import { apiURL, assess, preset, graders } from '../src/ai/api.ts'
+import { apiURL, assess, preset, graders, supportsAudioInput } from '../src/ai/api.ts'
 import { APIError } from '../src/ai/api-errors.ts'
 
 const text = 'I used to live near a park.'
@@ -144,6 +144,65 @@ test('API errors retain the original response text with the API key redacted', a
     assert.equal(error.raw, response)
     return true
   })
+})
+
+test('Audio-capable grading sends numbered WAV attachments in each protocol format', async (t) => {
+  const samples = new Float32Array([0.2, -0.2])
+  const browserAPIs = {
+    OfflineAudioContext: class {
+      async decodeAudioData() {
+        return { length: 2, numberOfChannels: 1, getChannelData: () => samples }
+      }
+    },
+    FileReader: class {
+      result = ''
+      onload?: () => void
+      async readAsDataURL(file: Blob) {
+        this.result = 'data:audio/wav;base64,' + Buffer.from(await file.arrayBuffer()).toString('base64')
+        this.onload?.()
+      }
+    },
+  }
+  for (const [name, value] of Object.entries(browserAPIs)) {
+    const previous = Object.getOwnPropertyDescriptor(globalThis, name)
+    Object.defineProperty(globalThis, name, { value, configurable: true })
+    t.after(() => {
+      if (previous) Object.defineProperty(globalThis, name, previous)
+      else Reflect.deleteProperty(globalThis, name)
+    })
+  }
+
+  let request: any
+  const fetch = t.mock.method(globalThis, 'fetch', async (_url: URL | RequestInfo, options?: RequestInit) => {
+    request = JSON.parse(String(options?.body))
+    return Response.json({ text: JSON.stringify(output) })
+  })
+  const signal = new AbortController().signal
+  const blob = new Blob(['mock browser recording'])
+  const audio = [{ number: 1, blob }, { number: 3, blob }]
+  const options = { batch: true, audio }
+  const chat = preset(graders, 'OpenAI Chat Completions')
+  const responses = preset(graders, 'OpenAI Responses')
+  const gemini = preset(graders, 'Google Gemini')
+  assert.equal(supportsAudioInput(chat), false)
+  assert.equal(supportsAudioInput({ ...chat, model: 'gpt-audio-mini', audioInput: false }), false)
+  assert.equal(supportsAudioInput({ ...preset(graders, 'Anthropic Claude'), audioInput: true }), false)
+  await assert.rejects(assess(chat, '', items, signal, options), /오디오 입력/)
+  assert.equal(fetch.mock.callCount(), 0)
+
+  await assess({ ...chat, model: 'gpt-audio-mini' }, '', items, signal, options)
+  const content = request.messages[1].content
+  assert.deepEqual(JSON.parse(content[0].text).responses, items)
+  assert.deepEqual([content[1].text, content[3].text], ['1번 문항 녹음', '3번 문항 녹음'])
+  const wav = content[2].input_audio.data
+  assert.equal(content[2].type, 'input_audio')
+  assert.equal(content[2].input_audio.format, 'wav')
+  assert.equal(Buffer.from(wav, 'base64').toString('ascii', 0, 4), 'RIFF')
+
+  await assess({ ...responses, audioInput: true }, '', items, signal, options)
+  assert.deepEqual(request.input[0].content[2], { type: 'input_audio', audio_url: 'data:audio/wav;base64,' + wav })
+  await assess(gemini, '', items, signal, options)
+  assert.deepEqual(request.contents[0].parts[2], { inlineData: { mimeType: 'audio/wav', data: wav } })
 })
 
 test('Practice and whole-exam reports distinguish Korean IM bands with adjacent comparisons', () => {

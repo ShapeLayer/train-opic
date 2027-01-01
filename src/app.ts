@@ -19,10 +19,11 @@ import { playlist, practiceFor } from './analysis/coaching.ts'
 import { bank } from './questions/questions.ts'
 import { connections } from './settings/settings.ts'
 import { SpeechReview, quoteStart } from './analysis/timeline.ts'
-import { assess, transcribe, timeOriginal } from './ai/api.ts'
+import { assess, supportsAudioInput, transcribe, timeOriginal } from './ai/api.ts'
 import { notifyError } from './ui/notifications.ts'
 import { changeStudyData, hasHistory, type Feedback, type Answer, type Session } from './storage/study-data.ts'
 type ResponseRecord = Answer | null | undefined
+type StudyTask = 'grade' | 'batchgrade' | 'transcribe' | 'batchstt' | 'retime'
 interface Exam {
   items: Question[]
   index: number
@@ -292,7 +293,8 @@ function observations(r: ResponseRecord) {
   const t = m?.timeline
   const retry =
     r?.blob && r.original && !t?.timed
-      ? `<p>단어 시간이 없습니다. 기기에서 Whisper Tiny로 전사 원본과 일치하는 단어를 찾을 수 있습니다. 첫 사용 시 모델을 다운로드합니다.</p>${btn('retime', 'refresh-cw', '기기에서 단어 시간 찾기', 'outline')}`
+      ? `<p>단어 시간이 없습니다. 기기에서 Whisper Tiny로 전사 원본과 일치하는 단어를 찾을 수 있습니다. 첫 사용 시 모델을 다운로드합니다.</p>
+      <div class="tools">${btn('retime', 'refresh-cw', '기기에서 단어 시간 찾기', 'outline')}${taskProgress('retime')}</div>`
       : ''
   if (!m) return retry
   const stats = m.lowSignal
@@ -342,6 +344,14 @@ function answerSource() {
 function feedback(r?: Feedback | null) {
   return r?.feedback ? esc([r.assessedBy, r.feedback].filter(Boolean).join('\n\n')) : ''
 }
+function audioOption(label: string, enabled = true) {
+  return supportsAudioInput(config.ai)
+    ? `<label class="audio-option"><input id="includeAudio" type="checkbox" ${enabled ? '' : 'disabled'}>${label}</label>`
+    : ''
+}
+function taskProgress(task: StudyTask) {
+  return `<span class="task-progress" data-task="${task}" hidden><span role="status"></span><button type="button" class="outline" hidden>취소</button></span>`
+}
 function details() {
   if (panel === 'example') {
     const { cue, alternative } = practiceFor(q)
@@ -362,16 +372,17 @@ function details() {
   <h3>답변 전사 ${btn('settings', 'settings', '설정')}</h3>
   <p>${esc(config.stt.name)} · ${esc(config.stt.model)} ${config.stt.format === 'local' ? '· 첫 사용 시 모델 다운로드' : '· 전사 시 녹음이 설정한 API로 전송됩니다.'}</p>
   <div class="tools">${btn('transcribe', 'file-text', '녹음 전사', 'outline', record?.blob ? '' : 'disabled')}
+  ${taskProgress('transcribe')}
   ${btn('import', 'headphones', '녹음 파일 열기')}<input type="file" accept="audio/*" id="file" hidden></div>
   ${observations(record)}
   ${record?.original ? `<details class="original"><summary>전사 원본 확인 · ${esc(record.sttModel)}</summary><p lang="en">${esc(record.original)}</p>${btn('restore', 'refresh-cw', '원본으로 되돌리기', 'outline')}</details>` : ''}
   <strong id="answerSource">${answerSource()}</strong>
   <textarea id="answer" rows="5" aria-label="영어 답변" placeholder="녹음 후 전사하거나 영어 답변을 직접 입력하세요.">${esc(record?.text)}</textarea>
   <p>${config.ai.format === 'none' ? 'AI 채점에서 사용할 연결을 선택하세요.' : `질문과 답변, 원본이면 발화 지표도 ${esc(config.ai.name)}에 보냅니다. 단일 답변은 연습용 참고 수준만 표시합니다.`}</p>
-  ${config.ai.format === 'gemini' && record?.blob && record.original ? `<label class="audio-option"><input id="includeAudio" type="checkbox">Gemini에 녹음도 전송해 발음과 쉼 분석 (원본만)</label>` : ''}
+  ${record?.blob && record.original ? audioOption(`녹음도 ${esc(config.ai.name)}에 전송해 발음과 쉼 분석 (원본만)`, record.text === record.original) : ''}
   ${q.topic === '자기소개' ? '<p>자기소개는 준비 문항으로 등급 판정에서 제외합니다.</p>' : ''}
-  ${btn('criteria', 'book-open', '평가 기준 보기')}
-  ${btn('grade', 'sparkles', config.ai.format === 'none' ? 'AI 채점 설정' : 'AI 채점', 'primary')}
+  <div class="tools">${btn('criteria', 'book-open', '평가 기준 보기')}
+  ${btn('grade', 'sparkles', config.ai.format === 'none' ? 'AI 채점 설정' : 'AI 채점', 'primary')}${taskProgress('grade')}</div>
   <div class="feedback">${feedback(record)}</div>`
   return ''
 }
@@ -450,19 +461,31 @@ function examEntries(exam: Exam) {
     item.topic === '자기소개' ? [] : [entry(item, exam.answers[i], i + 1, true)],
   )
 }
+function examRecordings(exam: Exam) {
+  return exam.items.flatMap((item, i) => {
+    const answer = exam.answers[i]
+    return item.topic !== '자기소개' && answer?.original?.trim() && answer.blob
+      ? [{ number: i + 1, blob: answer.blob }]
+      : []
+  })
+}
 function examResults(exam: Exam) {
   const rows = examEntries(exam)
   const status = coverage(rows)
   const remaining = exam.answers.filter(
     (r, i) => r?.blob && !r.original && exam.items[i].topic !== '자기소개',
   ).length
+  const recordings = examRecordings(exam).length
   return `<section class="results"><h2>실전 모드 결과</h2>
   <h3>전체 답변 종합 평가 ${btn('settings', 'settings', '설정')}</h3>
   <p>녹음 ${exam.answers.filter((r) => r?.blob).length}/${exam.items.length} · 평가용 원본 ${status.answered}/${rows.length} · ${status.types}개 과제 유형</p>
   <p>자기소개는 제외합니다. 일괄 전사는 ${esc(config.stt.name)}${config.stt.format === 'local' ? '에서 기기 안에서 처리합니다.' : '에 미전사 녹음을 전송합니다.'} ${config.ai.format === 'none' ? '종합 채점에 사용할 AI 연결을 선택하세요.' : `종합 채점은 ${esc(config.ai.name)}에 질문과 전사 원본, 발화 지표를 보냅니다.`}</p>
   ${status.limited ? '<p>평가용 답변이 3개 미만이거나 유형이 2개 미만이면 등급을 보류하고 피드백만 제공합니다.</p>' : ''}
+  ${recordings ? audioOption(`문항 녹음 ${recordings}개도 ${esc(config.ai.name)}에 전송해 발음과 쉼 분석`) : ''}
   <div class="tools">${btn('batchstt', 'file-text', '일괄 전사 (' + remaining + ')', 'outline', remaining ? '' : 'disabled')}
+  ${taskProgress('batchstt')}
   ${btn('batchgrade', 'sparkles', '종합 채점', 'primary', !status.answered || remaining ? 'disabled' : '')}
+  ${taskProgress('batchgrade')}
   ${btn('criteria', 'book-open', '평가 기준 보기')}</div>
   <div class="feedback">${feedback(exam.session)}</div>
   <h3>문항별 검토</h3>
@@ -881,7 +904,7 @@ async function transcribeRecord(r: Answer, signal: AbortSignal, progress: Progre
   invalidate(r.date)
   await db('put', r)
 }
-async function run(task: string) {
+async function run(task: StudyTask) {
   const batch = task.startsWith('batch')
   const isAI = task.endsWith('grade')
   const role = isAI ? 'ai' : 'stt'
@@ -906,18 +929,44 @@ async function run(task: string) {
     !confirm('현재 답변과 이전 전사 원본을 새 전사 결과로 바꿀까요?')
   )
     return
-  const audio = task === 'grade' && $('#includeAudio')?.checked ? record?.blob : null
-  if (audio && record?.text !== record?.original)
+  const attachment = isAI ? $('#includeAudio') : undefined
+  const includeAudio = attachment?.checked && !attachment.disabled
+  if (includeAudio && !batch && record?.text !== record?.original)
     return notice('녹음 분석은 원본으로 되돌리거나 음성 첨부를 해제하세요.')
+  const audio = includeAudio ? (batch && exam ? examRecordings(exam) : record?.blob) : null
+  const selector = `.task-progress[data-task="${task}"]`
+  const inline = $(selector)
+  if (!inline || busy) return
   const controller = new AbortController()
   const { signal } = controller
   busy = controller
-  modal(
-    `<h3>${batch ? '시험 전체 · ' : ''}${isAI ? 'AI 채점 중' : task === 'retime' ? '단어 시간 찾는 중' : '전사 중'}</h3><p id="progress">준비 중…</p>${btn('cancel', '', '취소', 'outline')}`,
-  )
-  const progress = (msg: string) => {
-    if (!signal.aborted && $('#progress')) $('#progress').textContent = msg
+  const operation = isAI ? 'AI 채점' : task === 'retime' ? '단어 시간 찾기' : '음성 전사'
+  const status = inline.querySelector('[role="status"]')!
+  const cancel = inline.querySelector('button')!
+  const actions = [...document.querySelectorAll<HTMLButtonElement>('main button[data-action]:enabled, studio-header button[data-action]:enabled')]
+  const trigger = $(`[data-action="${task}"]`)
+  const triggerFocused = document.activeElement === trigger
+  const answer = document.querySelector<HTMLTextAreaElement>('#answer')
+  const answerReadOnly = answer?.readOnly ?? false
+  const attachmentDisabled = attachment?.disabled ?? false
+  actions.forEach((button) => { button.disabled = true })
+  $('studio-menu').inert = true
+  if (answer) answer.readOnly = true
+  if (attachment) attachment.disabled = true
+  inline.hidden = cancel.hidden = false
+  status.textContent = '준비 중…'
+  if (triggerFocused) cancel.focus({ preventScroll: true })
+  let cancelledWithFocus = false
+  cancel.onclick = () => {
+    cancelledWithFocus = document.activeElement === cancel
+    controller.abort()
+    cancel.disabled = true
+    status.textContent = '취소 중…'
   }
+  const progress = (msg: string) => {
+    if (!signal.aborted) status.textContent = msg
+  }
+  let outcome = operation + ' 완료'
   try {
     if (isAI) {
       if (batch && !exam?.session) return
@@ -926,6 +975,7 @@ async function run(task: string) {
         batch,
         audio,
         warmup: !batch && q.topic === '자기소개',
+        progress,
       })
       const target = batch ? exam?.session : record
       if (!target) return
@@ -934,7 +984,7 @@ async function run(task: string) {
         config.ai.name,
         config.ai.model,
         batch ? '실전 전사 원본' : answerSource(),
-        audio ? '녹음 포함' : '음성 미첨부',
+        Array.isArray(audio) && audio.length ? `녹음 ${audio.length}개 포함` : audio instanceof Blob ? '녹음 포함' : '음성 미첨부',
       ]
         .filter(Boolean)
         .join(' · ')
@@ -957,13 +1007,24 @@ async function run(task: string) {
       }
     } else if (!batch && record) await transcribeRecord(record, signal, progress)
   } catch (e) {
-    if (!signal.aborted) notifyError(isAI ? 'AI 채점' : task === 'retime' ? '단어 시간 찾기' : '음성 전사', e)
+    if (!signal.aborted) {
+      outcome = operation + ' 실패'
+      notifyError(operation, e)
+    }
   } finally {
     busy = null
-    $('dialog').close()
+    $('studio-menu').inert = false
+    actions.forEach((button) => { button.disabled = false })
+    if (answer) answer.readOnly = answerReadOnly
+    if (attachment) attachment.disabled = attachmentDisabled
+    const restoreFocus = document.activeElement === cancel || (cancelledWithFocus && document.activeElement === document.body)
     render()
-    const result = $(batch ? '.results' : '.detail')
-    result?.scrollIntoView({ block: 'nearest' })
+    const result = $(selector)
+    if (result) {
+      result.hidden = false
+      result.querySelector('[role="status"]')!.textContent = signal.aborted ? operation + ' 취소됨' : outcome
+    }
+    if (restoreFocus) $(`[data-action="${task}"]`)?.focus({ preventScroll: true })
   }
 }
 let displayedBlob: Blob | null | undefined
@@ -1071,6 +1132,11 @@ document.addEventListener('input', ({ target }) => {
       records.unshift(record)
     }
     record.text = t.value
+    const attachment = $('#includeAudio')
+    if (attachment) {
+      attachment.disabled = record.text !== record.original
+      if (attachment.disabled) attachment.checked = false
+    }
     record.feedback = ''
     $('.feedback').textContent = ''
     $('#answerSource').textContent = answerSource()
@@ -1159,6 +1225,7 @@ document.addEventListener('click', (e) => {
 })
 async function handle(action: string, target?: HTMLButtonElement): Promise<void> {
   const [id, n] = action.split('-')
+  if (busy) return
   if (id === 'keylock' && connections.configured()) {
     if (connections.unlocked) {
       connections.lock()
@@ -1168,8 +1235,7 @@ async function handle(action: string, target?: HTMLButtonElement): Promise<void>
   }
   const list = matches(),
     pos = list.indexOf(q)
-  if (busy || id === 'close') {
-    busy?.abort()
+  if (id === 'close') {
     $('dialog').close()
     return
   }
@@ -1427,7 +1493,6 @@ customElements.define(
         '<div><studio-menu></studio-menu><studio-header></studio-header></div><div class="workspace"><main></main></div><dialog></dialog><div id="notice" role="status"></div>'
       syncKeyLock()
       $('studio-menu').addEventListener('command', (e) => handle((e as CustomEvent<string>).detail))
-      $('dialog').oncancel = () => busy?.abort()
       $('dialog').onclose = () => {
         $('dialog').replaceChildren()
         if (previousFilters) {
