@@ -1,4 +1,5 @@
 import { recognizeLocal } from './local-speech.ts'
+import { fetchAPI, formatError, readAPIJson, responseError } from './api-errors.ts'
 import type { Entry } from '../analysis/assessment.ts'
 export type Config = ReturnType<typeof preset>
 type Presets = Record<string, string[]>
@@ -85,7 +86,16 @@ export function preset(group: Presets, name = Object.keys(group)[0]) {
   const [format, url, model, auth = 'Bearer'] = group[name]
   return { name, format, url, model, auth }
 }
-export function requestHeaders(format: string, auth: string, key: string) {
+const timelyOrigin = 'https://hello.timelyai.io'
+
+export function apiURL(format: string, address: string) {
+  const url = new URL(address)
+  if (format === 'claude' && url.origin === timelyOrigin)
+    url.pathname = url.pathname.replace(/^(\/api\/v2\/chat\/direct\/anthropic)\/(messages|models)$/, '$1/v1/$2')
+  return url
+}
+
+export function requestHeaders(format: string, auth: string, key: string, endpoint: URL) {
   const headers = new Headers()
   if (key) {
     if (['Bearer', 'Token'].includes(auth)) headers.set('Authorization', auth + ' ' + key)
@@ -93,7 +103,7 @@ export function requestHeaders(format: string, auth: string, key: string) {
   }
   if (format === 'claude') {
     headers.set('anthropic-version', '2023-06-01')
-    headers.set('anthropic-dangerous-direct-browser-access', 'true')
+    if (endpoint.origin !== timelyOrigin) headers.set('anthropic-dangerous-direct-browser-access', 'true')
   }
   return headers
 }
@@ -104,7 +114,7 @@ async function send(
   signal: AbortSignal,
   receiveWords?: (words: Word[]) => void,
 ): Promise<string> {
-  const endpoint = new URL(c.url.replaceAll('{model}', encodeURIComponent(c.model)))
+  const endpoint = apiURL(c.format, c.url.replaceAll('{model}', encodeURIComponent(c.model)))
   if (!['https:', 'http:'].includes(endpoint.protocol) || endpoint.username || endpoint.password)
     throw Error('API 주소를 확인하세요.')
   if (
@@ -113,12 +123,12 @@ async function send(
     !endpoint.searchParams.has('filler_words')
   )
     endpoint.searchParams.set('filler_words', 'true')
-  const headers = requestHeaders(c.format, c.auth, key)
+  const headers = requestHeaders(c.format, c.auth, key, endpoint)
   if (body instanceof Blob) headers.set('Content-Type', body.type)
   else if (!(body instanceof FormData)) {
     headers.set('Content-Type', 'application/json')
   }
-  const response = await fetch(endpoint, {
+  const response = await fetchAPI(endpoint, {
     method: 'POST',
     headers,
     body: body instanceof Blob || body instanceof FormData ? body : JSON.stringify(body),
@@ -126,39 +136,44 @@ async function send(
     redirect: 'error',
     credentials: 'omit',
   })
-  // Some compatible servers reject optional timestamp parameters. Only retry explicit validation failures.
-  if (
-    (response.status === 400 || response.status === 422) &&
-    body instanceof FormData &&
-    body.has('timestamp_granularities[]') &&
-    /timestamp_granularities|verbose_json|response_format/i.test(await response.text())
-  ) {
-    body.delete('timestamp_granularities[]')
-    body.set('response_format', 'json')
-    signal.throwIfAborted()
-    return send(c, key, body, signal, receiveWords)
+  if (!response.ok) {
+    const errorBody = await response.text()
+    // Some compatible servers reject optional timestamp parameters. Only retry explicit validation failures.
+    if (
+      (response.status === 400 || response.status === 422) &&
+      body instanceof FormData &&
+      body.has('timestamp_granularities[]') &&
+      /timestamp_granularities|verbose_json|response_format/i.test(errorBody)
+    ) {
+      body.delete('timestamp_granularities[]')
+      body.set('response_format', 'json')
+      signal.throwIfAborted()
+      return send(c, key, body, signal, receiveWords)
+    }
+    throw responseError(response, errorBody, key)
   }
-  if (!response.ok) throw Error('API 오류 ' + response.status + ' · 주소, 모델명, 키와 사용량을 확인하세요.')
-  const data = await response.json()
+  const { data, body: responseBody } = await readAPIJson(response, key)
+  if (data?.error) throw responseError(response, responseBody, key)
   receiveWords?.(readWords(data))
   const content =
-    data.choices?.[0]?.message?.content ??
-    data.message?.content ??
-    data.content ??
-    data.candidates?.[0]?.content?.parts ??
-    data.output?.message?.content ??
-    data.output?.flatMap?.((o: { content?: unknown[] }) => o.content || []) ??
-    data.output_text ??
-    data.text ??
-    data.DisplayText ??
-    data.results?.channels?.[0]?.alternatives?.[0]?.transcript
+    data?.choices?.[0]?.message?.content ??
+    data?.message?.content ??
+    data?.content ??
+    data?.candidates?.[0]?.content?.parts ??
+    data?.output?.message?.content ??
+    data?.output?.flatMap?.((o: { content?: unknown[] }) => o?.content || []) ??
+    data?.output_text ??
+    data?.text ??
+    data?.DisplayText ??
+    data?.results?.channels?.[0]?.alternatives?.[0]?.transcript
   const result = Array.isArray(content)
     ? content
-        .filter((p) => !p.thought)
+        .filter((p) => p && !p.thought)
         .map((p) => p.text)
         .join('\n')
     : content
-  if (typeof result !== 'string' || !result.trim()) throw Error('응답에서 텍스트를 찾지 못했습니다.')
+  if (typeof result !== 'string' || !result.trim())
+    throw formatError(response, responseBody, key, '응답에서 텍스트를 찾지 못했습니다.')
   return result.trim()
 }
 export async function assess(

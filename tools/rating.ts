@@ -3,6 +3,7 @@ import { existsSync, readFileSync, realpathSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { assess, graders, preset, type Config } from '../src/ai/api.ts'
+import { APIError } from '../src/ai/api-errors.ts'
 import { entry, measure } from '../src/analysis/assessment.ts'
 
 type Clip = { path: string; start: number; end: number; sha256: string }
@@ -115,7 +116,7 @@ async function grade({ config, key }: Connection, item: ReturnType<typeof entry>
       break
     } catch (error) {
       // Retry only explicit temporary service errors, never invalid grades or timeouts.
-      if (attempt >= 2 || !(error instanceof Error) || !/^API 오류 503\b/.test(error.message)) throw error
+      if (attempt >= 2 || !(error instanceof APIError) || error.status !== 503) throw error
       await sleep(2000 * 2 ** attempt, undefined, { signal })
     }
   }
@@ -170,7 +171,7 @@ async function main() {
 }
 
 if (import.meta.main) main().catch((error: unknown) => {
-  const status = error instanceof Error && /^API 오류 (\d{3})/.exec(error.message)?.[1]
+  const status = error instanceof APIError && error.status
   if (error instanceof SettingsError) console.error(error.message)
   else if (status) console.error('AI 요청 실패 · HTTP ' + status)
   else if (process.argv[2] === 'probe') console.error('AI 연결 실패. 서버 주소와 모델, 응답 형식을 확인하세요.')

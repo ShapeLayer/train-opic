@@ -20,6 +20,7 @@ import { bank } from './questions/questions.ts'
 import { connections } from './settings/settings.ts'
 import { SpeechReview, quoteStart } from './analysis/timeline.ts'
 import { assess, transcribe, timeOriginal } from './ai/api.ts'
+import { notifyError } from './ui/notifications.ts'
 import { changeStudyData, hasHistory, type Feedback, type Answer, type Session } from './storage/study-data.ts'
 type ResponseRecord = Answer | null | undefined
 interface Exam {
@@ -956,9 +957,7 @@ async function run(task: string) {
       }
     } else if (!batch && record) await transcribeRecord(record, signal, progress)
   } catch (e) {
-    const message = e instanceof Error ? e.message : String(e)
-    if (!signal.aborted)
-      notice(message === 'Failed to fetch' ? '연결 실패 · 주소, 네트워크와 CORS 설정을 확인하세요.' : message)
+    if (!signal.aborted) notifyError(isAI ? 'AI 채점' : task === 'retime' ? '단어 시간 찾기' : '음성 전사', e)
   } finally {
     busy = null
     $('dialog').close()

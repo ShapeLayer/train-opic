@@ -1,7 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { entry, coverage, report, measure } from '../src/analysis/assessment.ts'
-import { assess, preset, graders } from '../src/ai/api.ts'
+import { apiURL, assess, preset, graders } from '../src/ai/api.ts'
+import { APIError } from '../src/ai/api-errors.ts'
 
 const text = 'I used to live near a park.'
 const items = ['묘사', '경험', '롤플레이'].map((type, i) =>
@@ -93,6 +94,56 @@ test('All grading adapters separate instructions and answers and handle supporte
     const result = await assess(config, '', items, new AbortController().signal, { batch: true })
     assert.match(result, /등급 · IH/)
   }
+})
+
+test('TimelyAI Claude uses the versioned endpoint and omits the direct-browser header', async (t) => {
+  const base = 'https://hello.timelyai.io/api/v2/chat/direct/anthropic'
+  const config = preset(graders, 'Anthropic Claude')
+  t.mock.method(globalThis, 'fetch', async (url: URL, request: RequestInit) => {
+    assert.equal(url.href, config.url.startsWith(base) ? base + '/v1/messages' : config.url)
+    const headers = new Headers(request.headers)
+    assert.equal(headers.get('anthropic-version'), '2023-06-01')
+    assert.equal(headers.get('x-api-key'), 'test-key')
+    assert.equal(headers.has('anthropic-dangerous-direct-browser-access'), !config.url.startsWith(base))
+    return Response.json({ content: [{ text: JSON.stringify(output) }] })
+  })
+
+  const signal = new AbortController().signal
+  await assess(config, 'test-key', items, signal, { batch: true })
+  config.url = base + '/messages'
+  await assess(config, 'test-key', items, signal, { batch: true })
+  assert.equal(apiURL('claude', base + '/models').href, base + '/v1/models')
+  assert.equal(apiURL('claude', base + '/v1/models').href, base + '/v1/models')
+})
+
+test('API errors retain the original response text with the API key redacted', async (t) => {
+  const key = 'test+key'
+  const config = preset(graders, 'Anthropic Claude')
+  const raw = '{\n  "error": {"message": "Invalid test+key"},\n  "request_id": "req-123",\n  "extra": "test%2Bkey"\n}\n'
+  let status = 403
+  let response = raw
+  t.mock.method(globalThis, 'fetch', async () => new Response(response, { status, statusText: status === 403 ? 'Forbidden' : 'OK' }))
+  const run = () => assess(config, key, items, new AbortController().signal, { batch: true })
+  const verify = (error: unknown) => {
+    assert.ok(error instanceof APIError)
+    assert.equal(error.status, status === 403 ? 403 : undefined)
+    assert.deepEqual(error.response, { status, statusText: status === 403 ? 'Forbidden' : 'OK' })
+    assert.match(error.detail, /Invalid \[API 키 숨김\]/)
+    assert.equal(error.raw, raw.replace('test+key', '[API 키 숨김]').replace('test%2Bkey', '[API 키 숨김]'))
+    assert.doesNotMatch(error.message, /test\+key/)
+    return true
+  }
+  await assert.rejects(run(), verify)
+  status = 200
+  await assert.rejects(run(), verify)
+  response = '<html>Unexpected response</html>'
+  await assert.rejects(run(), (error: unknown) => {
+    assert.ok(error instanceof APIError)
+    assert.equal(error.kind, 'format')
+    assert.equal(error.response?.status, 200)
+    assert.equal(error.raw, response)
+    return true
+  })
 })
 
 test('Practice and whole-exam reports distinguish Korean IM bands with adjacent comparisons', () => {

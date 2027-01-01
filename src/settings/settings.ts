@@ -1,5 +1,5 @@
 import './audio-settings.ts'
-import '../ui/notifications.ts'
+import { notifyError } from '../ui/notifications.ts'
 import { downloads, downloadEvents } from '../storage/downloads.ts'
 import { prepareWhisper, whisperReady } from '../ai/local-speech.ts'
 import { StudyStorage, type StudyManager } from '../storage/study-storage.ts'
@@ -10,8 +10,9 @@ declare global {
   }
 }
 import { providerIcons } from './provider-icons.ts'
-import { requestHeaders, type Config } from '../ai/api.ts'
+import { apiURL, requestHeaders, type Config } from '../ai/api.ts'
 import { minAppPasswordLength, supportedKey } from '../ai/key-storage.ts'
+import { fetchAPI, formatError, readAPIJson, responseError } from '../ai/api-errors.ts'
 import {
   authTypes,
   checkedUrl,
@@ -670,19 +671,23 @@ export class StudioSettings extends HTMLElement {
     b.disabled = true
     status.textContent = '모델 목록을 확인하고 있습니다…'
     try {
-      const url = new URL(checkedUrl(f.base.value))
-      url.pathname = url.pathname.replace(/\/$/, '') + (format === 'ollama' ? '/api/tags' : '/models')
+      const base = new URL(checkedUrl(f.base.value))
+      base.pathname = base.pathname.replace(/\/$/, '') + (format === 'ollama' ? '/api/tags' : '/models')
+      const url = apiURL(format, base.href)
       const auth = block.querySelector<HTMLSelectElement>('.wire-auth')!.value || f.auth.value
-      const headers = requestHeaders(format, auth, f.secret.value.trim())
-      const response = await fetch(url, {
+      const key = f.secret.value.trim()
+      const headers = requestHeaders(format, auth, key, url)
+      const response = await fetchAPI(url, {
         headers,
         signal: ctrl.signal,
         credentials: 'omit',
         redirect: 'error',
       })
-      if (!response.ok) throw Error(String(response.status))
-      const data = await response.json()
-      if (ctrl.signal.aborted) return
+      if (!response.ok) throw responseError(response, await response.text(), key)
+      const { data, body } = await readAPIJson(response, key)
+      if (ctrl.signal.aborted || !block.isConnected) return
+      if (data?.error) throw responseError(response, body, key)
+      const entries: { id?: unknown; name?: unknown }[] = data?.data ?? data?.models
       const models: string[] = (data.data || data.models || [])
         .map((m: { id?: string; name?: string }) =>
           format === 'gemini' ? m.name?.replace(/^models\//, '') : m.id || m.name,
@@ -694,9 +699,12 @@ export class StudioSettings extends HTMLElement {
       status.textContent = models.length
         ? models.length + '개 · 모델 ID 입력란에서 선택하세요.'
         : '표시할 모델이 없습니다.'
-    } catch {
-      if (!ctrl.signal.aborted)
-        status.textContent = '조회 실패 · 주소, 인증, CORS를 확인하거나 모델 ID를 입력하세요.'
+      status.textContent = models.length ? `${models.length}개 모델을 불러왔습니다.` : '표시할 모델이 없습니다.'
+    } catch (error) {
+      if (!ctrl.signal.aborted && block.isConnected) {
+        status.textContent = '모델 목록을 불러오지 못했습니다.'
+        notifyError('모델 조회', error)
+      }
     } finally {
       b.disabled = false
     }

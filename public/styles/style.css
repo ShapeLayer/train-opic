@@ -1473,6 +1473,114 @@ studio-notifications h2 {
   min-height: 190px;
   color: var(--muted);
 }
+.notification-error {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 4px 12px;
+  padding: 14px 20px;
+  border-bottom: 1px solid var(--line);
+}
+.notification-error > svg {
+  color: var(--danger);
+}
+.notification-error p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.notification-error > button {
+  padding: 3px;
+}
+.notification-error > .notification-details {
+  grid-column: 2 / -1;
+  min-width: 0;
+}
+.error-details-link {
+  width: fit-content;
+  padding: 2px 0;
+  list-style: none;
+  cursor: pointer;
+  color: var(--accent);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  font-size: 13px;
+}
+.error-details-link::-webkit-details-marker {
+  display: none;
+}
+.error-details-link span {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+.notification-details[open] .error-details-link span:first-child,
+.notification-details:not([open]) .error-details-link span:last-child {
+  display: none;
+}
+.error-toast-stack {
+  position: fixed;
+  z-index: 100;
+  inset: 64px 16px auto auto;
+  display: grid;
+  gap: 8px;
+  width: min(340px, calc(100vw - 32px));
+  max-height: calc(100dvh - 80px);
+  overflow: auto;
+  pointer-events: none;
+}
+.error-toast {
+  padding: 12px 16px;
+  color: var(--ink);
+  background: white;
+  border: 1px solid var(--line);
+  border-inline-start: 3px solid var(--danger);
+  border-radius: 8px;
+  box-shadow: 0 4px 14px #17284418;
+  pointer-events: auto;
+}
+.notification-details-body {
+  margin-top: 8px;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.notification-details-body .error-message,
+.notification-details-body dd {
+  white-space: pre-wrap;
+}
+.notification-details-body .error-message {
+  margin-top: 6px;
+}
+.notification-response {
+  margin-top: 10px;
+  border-top: 1px solid var(--line);
+  padding-top: 8px;
+}
+.notification-response h3 {
+  font-size: 13px;
+}
+.notification-details-body dl {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 4px 8px;
+  margin: 8px 0;
+}
+.notification-details-body dt {
+  font-weight: 600;
+}
+.notification-details-body dd {
+  margin: 0;
+}
+.notification-response pre {
+  margin: 8px 0 0;
+  padding: 8px;
+  max-height: min(28dvh, 220px);
+  overflow: auto;
+  background: #f4f5f7;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  color: var(--ink);
+  font-size: 12px;
+}
 .download-item {
   display: flex;
   align-items: center;
