@@ -21,6 +21,7 @@ import { bank } from './questions/questions.ts'
 import { connections } from './settings/settings.ts'
 import { SpeechReview, quoteStart } from './analysis/timeline.ts'
 import { assess, supportsAudioInput, transcribe, timeOriginal } from './ai/api.ts'
+import { formats, routesFor } from './ai/connections.ts'
 import { notifyError } from './ui/notifications.ts'
 import { changeStudyData, clearFeedback, feedbackStatus, hasHistory, type Feedback, type Answer, type Session } from './storage/study-data.ts'
 type ResponseRecord = Answer | null | undefined
@@ -344,6 +345,84 @@ function audioOption(label: string, enabled = true) {
 }
 function taskProgress(task: StudyTask) {
   return `<span class="task-progress" data-task="${task}" hidden><span role="status"></span><button type="button" class="outline" hidden>취소</button></span>`
+function gradingModels() {
+  return connections.state.profiles.flatMap((profile) =>
+    routesFor(profile, 'ai').flatMap(([route, config], _, routes) =>
+      config.models.map((model) => ({
+        selection: { id: profile.id, route, model: model.id },
+        label: profile.name + ' · ' + (model.name || model.id || profile.provider) +
+          (routes.length > 1
+            ? ' · ' + [(formats as Record<string, string>)[config.format] ?? config.format, config.path].filter(Boolean).join(' ')
+            : ''),
+      })),
+    ),
+  )
+}
+function gradingModelSelect() {
+  const models = gradingModels()
+  const active = connections.state.ai
+  const selected = models.findIndex(({ selection }) =>
+    active?.id === selection.id && (active.route ?? 'ai') === selection.route && active.model === selection.model,
+  )
+  const title = models[selected]?.label ?? (models.length ? '모델 선택' : '등록된 모델 없음')
+  return `<button type="button" class="outline" id="gradingTrigger" popovertarget="gradingPicker"
+    aria-label="채점 모델 선택 · ${esc(title)}" ${models.length ? '' : 'disabled'}>
+    <span>${esc(title)}</span>${icon('chevron-down', 16)}
+  </button>
+  <div id="gradingPicker" popover>
+    <input type="search" placeholder="연결 이름, 모델 이름 또는 ID 검색" aria-label="채점 모델 검색"
+      aria-controls="gradingModel" autocomplete="off" autofocus>
+    <select id="gradingModel" size="7" aria-label="채점 모델 선택">
+      <option value="" ${selected === -1 ? 'selected' : ''}>모델 선택</option>
+      ${models.map(({ label, selection }, i) =>
+        `<option value="${i}" data-model="${esc(selection.model)}" ${i === selected ? 'selected' : ''}>${esc(label)}</option>`,
+      ).join('')}
+    </select>
+    <p role="status" hidden>검색 결과가 없습니다.</p>
+  </div>`
+}
+function filterGradingModels(picker: HTMLElement) {
+  const search = picker.querySelector('input')!
+  const list = picker.querySelector('select')!
+  const query = search.value.trim().toLowerCase()
+  let first = -1
+  let current = -1
+  for (const option of list.options) {
+    const text = option.text + ' ' + (option.dataset.model ?? '')
+    option.hidden = !!query && (!option.value || !text.toLowerCase().includes(query))
+    if (option.hidden) continue
+    if (first === -1) first = option.index
+    if (option.defaultSelected) current = option.index
+  }
+  list.hidden = first === -1
+  picker.querySelector('p')!.hidden = !list.hidden
+  list.selectedIndex = current === -1 ? first : current
+  list.selectedOptions[0]?.scrollIntoView({ block: 'nearest' })
+}
+document.addEventListener('toggle', (event) => {
+  const picker = event.target
+  if (!(picker instanceof HTMLElement) || picker.id !== 'gradingPicker' || !picker.matches(':popover-open')) return
+  const trigger = $('#gradingTrigger').getBoundingClientRect()
+  const above = trigger.top > innerHeight - trigger.bottom
+  picker.style.left = Math.max(8, Math.min(trigger.left, innerWidth - picker.offsetWidth - 8)) + 'px'
+  picker.style.top = above ? 'auto' : trigger.bottom + 5 + 'px'
+  picker.style.bottom = above ? innerHeight - trigger.top + 5 + 'px' : 'auto'
+  picker.style.maxHeight = Math.max(trigger.top, innerHeight - trigger.bottom) - 13 + 'px'
+  const search = picker.querySelector('input')!
+  search.value = ''
+  filterGradingModels(picker)
+  search.focus({ preventScroll: true })
+}, true)
+function gradingControls(task: 'grade' | 'batchgrade', modelOptions: string, disabled = false) {
+  return `<div class="grading-controls">
+    <div class="grading-actions">
+      ${btn(task, 'sparkles', 'AI 채점', 'primary', disabled ? 'disabled' : '')}
+      ${gradingModelSelect()}
+      ${btn('criteria', 'book-open', '평가 기준 보기', '', 'aria-haspopup="dialog"')}
+    </div>
+    ${modelOptions}
+    ${taskProgress(task)}
+  </div>`
 }
 function details() {
   if (panel === 'example') {
@@ -372,10 +451,13 @@ function details() {
   <strong id="answerSource">${answerSource()}</strong>
   <textarea id="answer" rows="5" aria-label="영어 답변" placeholder="녹음 후 전사하거나 영어 답변을 직접 입력하세요.">${esc(record?.text)}</textarea>
   <p>${config.ai.format === 'none' ? 'AI 채점에서 사용할 연결을 선택하세요.' : `질문과 답변, 원본이면 발화 지표도 ${esc(config.ai.name)}에 보냅니다. 단일 답변은 연습용 참고 수준만 표시합니다.`}</p>
-  ${record?.blob && record.original ? audioOption(`녹음도 ${esc(config.ai.name)}에 전송해 발음과 쉼 분석 (원본만)`, record.text === record.original) : ''}
   ${q.topic === '자기소개' ? '<p>자기소개는 준비 문항으로 등급 판정에서 제외합니다.</p>' : ''}
-  <div class="tools">${btn('criteria', 'book-open', '평가 기준 보기')}
-  ${btn('grade', 'sparkles', config.ai.format === 'none' ? 'AI 채점 설정' : 'AI 채점', 'primary')}${taskProgress('grade')}</div>
+  ${gradingControls(
+    'grade',
+    record?.blob && record.original
+      ? audioOption(`음성 첨부 · ${esc(config.ai.name)}에 녹음을 전송해 발음과 쉼 분석 (원본만)`, record.text === record.original)
+      : '',
+  )}
   <div class="feedback">${feedback(record)}</div>`
   return ''
 }
@@ -481,12 +563,13 @@ function examResults(exam: Exam) {
   <p>녹음 ${exam.answers.filter((r) => r?.blob).length}/${exam.items.length} · 평가용 원본 ${status.answered}/${rows.length} · ${status.types}개 과제 유형</p>
   <p>자기소개는 제외합니다. 일괄 전사는 ${esc(config.stt.name)}${config.stt.format === 'local' ? '에서 기기 안에서 처리합니다.' : '에 미전사 녹음을 전송합니다.'} ${config.ai.format === 'none' ? '종합 채점에 사용할 AI 연결을 선택하세요.' : `종합 채점은 ${esc(config.ai.name)}에 질문과 전사 원본, 발화 지표를 보냅니다.`}</p>
   ${status.limited ? '<p>평가용 답변이 3개 미만이거나 유형이 2개 미만이면 등급을 보류하고 피드백만 제공합니다.</p>' : ''}
-  ${recordings ? audioOption(`문항 녹음 ${recordings}개도 ${esc(config.ai.name)}에 전송해 발음과 쉼 분석`) : ''}
   <div class="tools">${btn('batchstt', 'file-text', '일괄 전사 (' + remaining + ')', 'outline', remaining ? '' : 'disabled')}
-  ${taskProgress('batchstt')}
-  ${btn('batchgrade', 'sparkles', '종합 채점', 'primary', !status.answered || remaining ? 'disabled' : '')}
-  ${taskProgress('batchgrade')}
-  ${btn('criteria', 'book-open', '평가 기준 보기')}</div>
+  ${taskProgress('batchstt')}</div>
+  ${gradingControls(
+    'batchgrade',
+    recordings ? audioOption(`음성 첨부 · ${esc(config.ai.name)}에 문항 녹음 ${recordings}개를 전송해 발음과 쉼 분석`) : '',
+    !status.answered || remaining > 0,
+  )}
   <div class="feedback">${feedback(exam.session)}</div>
   <h3>문항별 검토</h3>
   ${exam.items
@@ -1187,6 +1270,7 @@ document.addEventListener(
 )
 document.addEventListener('input', ({ target }) => {
   const t = target as HTMLInputElement
+  if (t.matches('#gradingPicker input')) return filterGradingModels(t.parentElement!)
   if (t.id === 'search') {
     search = t.value
     refreshList()
@@ -1208,7 +1292,23 @@ document.addEventListener('input', ({ target }) => {
     save()
   }
 })
+function chooseGradingModel(list: HTMLSelectElement) {
+  if (!list.isConnected || list.selectedIndex < 0) return
+  const model = list.value === '' ? null : gradingModels()[Number(list.value)]?.selection
+  if (model === undefined) return
+  try {
+    connections.select('ai', model)
+  } catch (error) {
+    filterGradingModels($('#gradingPicker'))
+    notifyError('채점 모델 선택', error)
+    return
+  }
+  if (page === 'practice') replaceDetails($('.detail'))
+  else render()
+  $('#gradingTrigger')?.focus({ preventScroll: true })
+}
 document.addEventListener('change', ({ target }) => {
+  if (target instanceof HTMLSelectElement && target.id === 'gradingModel') return chooseGradingModel(target)
   const t = target as HTMLInputElement
   if (t.id === 'file' && t.files?.[0]) {
     const file = t.files[0]
@@ -1254,6 +1354,23 @@ document.addEventListener('change', ({ target }) => {
 })
 document.addEventListener('keydown', (e) => {
   if (e.isComposing || e.defaultPrevented || !(e.target instanceof HTMLElement)) return
+  if (e.target.closest('#gradingPicker')) {
+    const list = document.querySelector<HTMLSelectElement>('#gradingModel')!
+    if (e.key === 'Enter') {
+      e.preventDefault()
+      chooseGradingModel(list)
+    } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault()
+      const visible = [...list.options].filter((option) => !option.hidden)
+      const index = visible.findIndex((option) => option.selected)
+      const next = visible[index + (e.key === 'ArrowDown' ? 1 : -1)]
+      if (next) {
+        next.selected = true
+        next.scrollIntoView({ block: 'nearest' })
+      }
+    }
+    return
+  }
   if (e.key === 'Escape' && !deletingHistory) {
     const group = e.target.closest('.history-delete[data-confirming]')
     if (group) {
@@ -1283,6 +1400,8 @@ document.addEventListener('keydown', (e) => {
   if (e.target instanceof HTMLElement && e.target.id === 'pageNumber' && e.key === 'Enter') e.target.blur()
 })
 document.addEventListener('click', (e) => {
+  const list = (e.target as Element).closest<HTMLSelectElement>('#gradingModel')
+  if (list && e.target instanceof HTMLOptionElement) return chooseGradingModel(list)
   const target = (e.target as Element).closest<HTMLButtonElement>('button[data-action]')
   if (!target) return
   const action = target.dataset.action!

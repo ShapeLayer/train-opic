@@ -1058,6 +1058,66 @@ transcription-picker details[open] .transcription-picker-arrow {
   cursor: pointer;
   font-weight: 600;
 }
+.grading-controls {
+  display: grid;
+  gap: 10px;
+  margin: 12px 0;
+}
+.grading-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+#gradingTrigger {
+  max-width: min(100%, 22rem);
+}
+#gradingTrigger span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+#gradingTrigger svg {
+  flex: none;
+}
+#gradingTrigger:has(+ :popover-open) svg {
+  transform: rotate(180deg);
+}
+#gradingPicker {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  width: min(22rem, 100vw - 16px);
+  padding: 6px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  box-shadow: 0 5px 20px #151a241f;
+  color: inherit;
+  font: inherit;
+}
+#gradingPicker:popover-open {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+#gradingPicker input {
+  flex: none;
+  margin: 3px;
+}
+#gradingModel {
+  appearance: auto;
+  width: 100%;
+  min-height: 0;
+  height: min(16rem, 45dvh);
+  border: 0;
+  padding: 0;
+  scrollbar-width: thin;
+  overscroll-behavior: contain;
+}
+#gradingPicker p {
+  margin: 8px 10px;
+  color: var(--muted);
+}
 .audio-option {
   display: flex;
   align-items: center;
