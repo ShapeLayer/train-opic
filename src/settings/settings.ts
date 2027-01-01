@@ -63,12 +63,12 @@ const privacyPage = () => `<div class="privacy-page">
 </div>`
 const tabs = {
   general: ['settings', '일반'],
-  connections: ['sliders-horizontal', 'AI 연결'],
-  password: ['lock-keyhole', '앱 공통 암호'],
+  audio: ['headphones', '오디오 장치'],
+  voice: ['volume-2', '음성 읽기'],
   stt: ['mic', roles.stt],
   ai: ['sparkles', roles.ai],
-  voice: ['volume-2', '음성 읽기'],
-  audio: ['headphones', '오디오 장치'],
+  connections: ['sliders-horizontal', 'AI 연결'],
+  password: ['lock-keyhole', '앱 공통 암호'],
   cache: ['hard-drive', '저장소'],
   privacy: ['shield', '개인정보 처리'],
 }
