@@ -1648,23 +1648,48 @@ studio-notifications h2 {
 .error-toast-stack {
   position: fixed;
   z-index: 100;
-  inset: 64px 16px auto auto;
+  inset: 96px 16px auto auto;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 8px;
-  width: min(340px, calc(100vw - 32px));
-  max-height: calc(100dvh - 80px);
-  overflow: auto;
+  width: min(400px, calc(100vw - 32px));
+  max-height: calc(100dvh - 112px);
+  overflow-x: hidden;
+  overflow-y: auto;
   pointer-events: none;
 }
+.studio-top {
+  position: relative;
+}
+.studio-top > .error-toast-stack {
+  position: absolute;
+  inset-block-start: calc(100% + 12px);
+  max-height: calc(100dvh - 100% - 28px);
+}
 .error-toast {
-  padding: 12px 16px;
+  position: relative;
+  min-width: 0;
+  padding: 14px 16px;
   color: var(--ink);
   background: white;
   border: 1px solid var(--line);
   border-inline-start: 3px solid var(--danger);
   border-radius: 8px;
   box-shadow: 0 4px 14px #17284418;
+  overflow-wrap: anywhere;
   pointer-events: auto;
+}
+.error-toast > [role="alert"] {
+  padding-inline-end: 26px;
+}
+.error-toast-close {
+  position: absolute;
+  inset-block-start: 6px;
+  inset-inline-end: 6px;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  color: var(--muted);
 }
 .notification-details-body {
   margin-top: 8px;

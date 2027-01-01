@@ -1673,7 +1673,7 @@ customElements.define(
   class extends HTMLElement {
     async connectedCallback() {
       this.innerHTML =
-        '<div><studio-menu></studio-menu><studio-header></studio-header></div><div class="workspace"><main></main></div><dialog></dialog><div id="notice" role="status"></div>'
+        '<div class="studio-top"><studio-menu></studio-menu><studio-header></studio-header></div><div class="workspace"><main></main></div><dialog></dialog><div id="notice" role="status"></div>'
       syncKeyLock()
       $('studio-menu').addEventListener('command', (e) => handle((e as CustomEvent<string>).detail))
       $('dialog').onclose = () => {

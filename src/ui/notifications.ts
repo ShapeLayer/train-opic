@@ -75,22 +75,38 @@ export function notifyError(operation: string, error: unknown) {
   if (!stack) {
     stack = document.createElement('div')
     stack.className = 'error-toast-stack'
-    document.body.append(stack)
+    const host = document.querySelector('.studio-top') ?? document.body
+    host.append(stack)
   }
   const toast = document.createElement('div')
   toast.className = 'error-toast'
   toast.dataset.errorToast = id
-  toast.innerHTML = `<div role="alert">${esc(summary)}</div>${errorDetails(entry)}`
+  toast.innerHTML = `<div role="alert">${esc(summary)}</div>
+    <button type="button" class="error-toast-close" aria-label="토스트 알림 닫기" title="닫기">${icon('x', 14)}</button>
+    ${errorDetails(entry)}`
   const details = toast.querySelector('details')!
+  const close = toast.querySelector<HTMLButtonElement>('.error-toast-close')!
   let timer: ReturnType<typeof setTimeout>
+  const dismiss = () => {
+    clearTimeout(timer)
+    toast.remove()
+  }
   const expire = () => {
     clearTimeout(timer)
-    timer = setTimeout(() => toast.remove(), 8000)
+    timer = setTimeout(dismiss, 8000)
   }
   const pause = () => clearTimeout(timer)
   const resume = () => queueMicrotask(() => {
-    if (!details.open && !toast.matches(':hover, :focus-within')) expire()
+    if (toast.isConnected && !details.open && !toast.matches(':hover, :focus-within')) expire()
   })
+  close.onclick = (event) => {
+    dismiss()
+    if (event.detail === 0) {
+      const next = stack.querySelector<HTMLButtonElement>('.error-toast-close') ??
+        document.querySelector<HTMLButtonElement>('studio-header .bell')
+      next?.focus()
+    }
+  }
   toast.addEventListener('mouseenter', pause)
   toast.addEventListener('focusin', pause)
   toast.addEventListener('mouseleave', resume)
